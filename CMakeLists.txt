@@ -44,7 +44,18 @@ set(IHSLIB_DIAGNOSTICS ${NSL_DIAGNOSTICS} CACHE BOOL "Compile IHS diagnostic col
 add_subdirectory(third_party/ihslib)
 
 # The runtime uses SNS for cloud-only hosts, with SDK-selected ICE/SDR routes.
-option(NSL_BUILD_SNS "Build the SNS media backend" ON)
+# Optional dependency: this fork does not carry the GameNetworkingSockets submodule.
+if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/GameNetworkingSockets/CMakeLists.txt")
+    set(NSL_SNS_AVAILABLE ON)
+else()
+    set(NSL_SNS_AVAILABLE OFF)
+endif()
+option(NSL_BUILD_SNS "Build the SNS media backend" ${NSL_SNS_AVAILABLE})
+if(NSL_BUILD_SNS AND NOT NSL_SNS_AVAILABLE)
+    message(FATAL_ERROR "NSL_BUILD_SNS=ON needs third_party/GameNetworkingSockets")
+elseif(NOT NSL_BUILD_SNS)
+    message(STATUS "SNS media backend off: no streaming over the internet, local network only")
+endif()
 if(NSL_BUILD_SNS)
     set(NSL_GNS_MBEDTLS_SOURCE "${CMAKE_SOURCE_DIR}/app/platforms/common/gns_mbedtls.cpp")
     if(NSL_PLATFORM STREQUAL "switch")
