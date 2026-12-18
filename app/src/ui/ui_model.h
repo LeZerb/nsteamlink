@@ -94,7 +94,8 @@ typedef enum sl_action {
     SL_SKIP_UPDATE,
     SL_FINISH_UPDATE,
     SL_RUN_NETWORK_TEST,
-    SL_TEST_DECIDE
+    SL_TEST_DECIDE,
+    SL_RECONNECT /* stream menu: new session, the game keeps running */
 } sl_action;
 typedef enum sl_command_type {
     SL_CMD_NONE,
@@ -168,6 +169,12 @@ typedef struct sl_layout {
 #define SL_GAMES_LEFT  52
 #define SL_GAMES_WIDTH 1176
 
+/* Switch-only questions (HOME shortcut, update) that keep one fixed A and one
+ * fixed B action, shown with their symbols. Every other dialog has plain
+ * choices: move between them, A confirms, B closes the dialog. */
+static inline bool sl_ui_fixed_keys(sl_page p) {
+    return p == SL_SHORTCUT || p == SL_UPDATE || p == SL_UPDATE_RESULT;
+}
 typedef enum sl_ui_cue {
     SL_CUE_NONE,
     SL_CUE_MOVE,
@@ -206,12 +213,14 @@ typedef struct sl_ui_model {
     float leave_opacity;
     int focus;
     bool had_stream, cancel_only_error;
+    bool reconnecting; /* SL_RECONNECT: the old session's stop is not the end */
     uint64_t launch_at;
     sl_control launch_card; /* Captured before the HOME layout is replaced. */
     float games_scroll, games_target;
     bool games_dragging;
     uint64_t games_host;
     uint64_t now, generation, entered_at, stream_started_at, pair_code_at;
+    bool awaiting_frame; /* stream mode entered on connect, first frame still missing */
     sl_command intent, command;
     char input[64], pairing_code[5], error[192];
     /* Startup update check (D-060): offered once on HOME per launch. */
@@ -223,6 +232,9 @@ typedef struct sl_ui_model {
     sl_layout layout;
 } sl_ui_model;
 void sl_ui_init(sl_ui_model *m, const sl_auth_store *store);
+/* Selects the saved host with this clientId (sl_last_host_load), online or
+ * not; an unknown or 0 id keeps the default selection. */
+void sl_ui_select_last_host(sl_ui_model *m, uint64_t client_id);
 void sl_ui_layout(sl_ui_model *m);
 void sl_ui_action(sl_ui_model *m, sl_action action, int arg);
 void sl_ui_tick(sl_ui_model *m, uint64_t now);

@@ -1,1 +1,5 @@
 third_party/patches/*/*.patch -whitespace
+# Read by Linux shells and git apply, also from a Windows checkout.
+scripts/webos/** text eol=lf
+patches/webos/*.patch text eol=lf
+packaging/webos/app-id text eol=lf

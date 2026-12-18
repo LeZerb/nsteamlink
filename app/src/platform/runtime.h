@@ -16,6 +16,7 @@ typedef enum sl_event_type {
     SL_EVENT_PIN,
     SL_EVENT_FAILURE,
     SL_EVENT_FIRST_FRAME,
+    SL_EVENT_CONNECTED, /* stream session up; the first picture may still be on its way */
     SL_EVENT_STOPPED,
     SL_EVENT_ACTIVITY,
     SL_EVENT_NETWORK,

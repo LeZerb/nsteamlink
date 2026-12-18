@@ -1,0 +1,14 @@
+{
+    "id": "@APP_ID@",
+    "version": "@VERSION@",
+    "vendor": "nsteamlink",
+    "type": "native",
+    "main": "bin/nsteamlink",
+    "title": "NSteamLink",
+    "icon": "icon.png",
+    "largeIcon": "icon_large.png",
+    "iconColor": "#1b2838",
+    "appDescription": "Steam Remote Play client",
+    "supportTouchMode": "full",
+    "useAllMouseButtons": true
+}

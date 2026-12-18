@@ -259,6 +259,9 @@ void sl_input_event_handle(sl_input_router *r, const sl_input_event *e, uint64_t
                 r->debug_used = false;
             } else
                 r->debug_at = 0;
+        } else if (e->value && (bit & MENU_KEYS) && (r->held & MENU_KEYS) == MENU_KEYS) {
+            /* Minus+Plus (opens the stream menu) closes it again. */
+            sl_ui_action(r->ui, SL_OPEN_MENU, 0);
         } else if (e->value) {
             sl_action a = key_action(e->code);
             if (e->code == SL_KEY_X && (r->ui->page == SL_PIN || r->ui->page == SL_MANUAL))

@@ -166,7 +166,7 @@ target_link_libraries(nsl_updater PUBLIC nsl_ui nsl_remote PkgConfig::CURL ${MBE
 add_library(nsl_ui STATIC src/ui/ui_model.c src/ui/ui_layout.c src/ui/ui_events.c src/input/input_router.c
     src/services/host_registry.c src/services/auth_store.c src/services/host_key_store.c src/services/i18n.c
     src/services/update_config.c src/services/video_settings.c src/services/special_settings.c
-    src/input/guide_pulse.c)
+    src/services/last_host.c src/input/guide_pulse.c)
 target_include_directories(nsl_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(nsl_ui PRIVATE -Wall -Wextra)
 target_link_libraries(nsl_ui PUBLIC m)
@@ -195,10 +195,15 @@ set(NSL_HAPTIC_SOURCES platforms/common/hd_rumble.c platforms/common/haptic_stre
     platforms/common/rumble_render.c platforms/common/sony_haptics.c platforms/common/pcm_haptics.c)
 target_sources(nsl_platform PRIVATE ${NSL_HAPTIC_SOURCES})
 target_link_libraries(nsl_platform PUBLIC m)
+# A platform can bring its own background (assets/branding/<platform>/background.bmp).
+set(NSL_BACKGROUND_BMP "${CMAKE_SOURCE_DIR}/assets/branding/background.bmp")
+if(EXISTS "${CMAKE_SOURCE_DIR}/assets/branding/${NSL_PLATFORM}/background.bmp")
+    set(NSL_BACKGROUND_BMP "${CMAKE_SOURCE_DIR}/assets/branding/${NSL_PLATFORM}/background.bmp")
+endif()
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/background.c"
-    COMMAND "${CMAKE_COMMAND}" -DINPUT=${CMAKE_SOURCE_DIR}/assets/branding/background.bmp
+    COMMAND "${CMAKE_COMMAND}" -DINPUT=${NSL_BACKGROUND_BMP}
         -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/background.c -P ${CMAKE_SOURCE_DIR}/cmake/EmbedAsset.cmake
-    DEPENDS ${CMAKE_SOURCE_DIR}/assets/branding/background.bmp ${CMAKE_SOURCE_DIR}/cmake/EmbedAsset.cmake
+    DEPENDS ${NSL_BACKGROUND_BMP} ${CMAKE_SOURCE_DIR}/cmake/EmbedAsset.cmake
     VERBATIM)
 target_sources(nsl_platform PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/background.c")
 target_link_libraries(nsl_platform PUBLIC nsl_ui nsl_artwork nsl_updater nsl_stream_settings ihslib ihslib-hid-sdl PkgConfig::SDL2 PkgConfig::SDL2_TTF
@@ -698,6 +703,10 @@ if(NSL_PLATFORM STREQUAL "desktop")
     target_compile_options(nsl-video-settings-tests PRIVATE -Wall -Wextra -UNDEBUG)
     target_link_options(nsl-video-settings-tests PRIVATE -Wl,--wrap=rename)
     add_test(NAME nsl-video-settings COMMAND nsl-video-settings-tests)
+    add_executable(nsl-last-host-tests tests/test_last_host.c)
+    target_link_libraries(nsl-last-host-tests PRIVATE nsl_ui)
+    target_compile_options(nsl-last-host-tests PRIVATE -Wall -Wextra -UNDEBUG)
+    add_test(NAME nsl-last-host COMMAND nsl-last-host-tests)
     add_executable(nsl-resolution-runtime tests/resolution_runtime.c)
     target_include_directories(nsl-resolution-runtime PRIVATE platforms/common
         ${CMAKE_SOURCE_DIR}/third_party/ihslib/src ${CMAKE_SOURCE_DIR}/third_party/ihslib/src/client

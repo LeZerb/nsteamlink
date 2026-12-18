@@ -173,10 +173,24 @@ void sl_ui_runtime_event(sl_ui_model *m, const sl_runtime_event *event) {
         sl_ui_error(m, e.text);
         break;
     case SL_EVENT_FIRST_FRAME:
+        m->awaiting_frame = false;
         if (m->page == SL_CONNECTING)
             sl_ui_connected(m);
         break;
+    case SL_EVENT_CONNECTED:
+        /* Stream mode right away; sl_ui_tick() shows the connecting page again
+         * if no picture follows. */
+        if (m->page == SL_CONNECTING) {
+            sl_ui_connected(m);
+            m->awaiting_frame = true;
+        }
+        break;
     case SL_EVENT_STOPPED:
+        if (m->reconnecting && !e.account && m->page == SL_CONNECTING) {
+            m->reconnecting = false; /* the replaced session ended; the new one follows */
+            break;
+        }
+        m->reconnecting = false;
         sl_ui_stopped(m, e.account != 0);
         break;
     case SL_EVENT_ACTIVITY: {

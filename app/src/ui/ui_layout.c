@@ -72,6 +72,11 @@ static void value_row(sl_layout *l, int n, const char *label, sl_action action, 
     row(l, n, label, action, 0);
     snprintf(l->controls[l->count - 1].value, sizeof(l->controls[0].value), "%s", value);
 }
+/* A text that names its key ("B  Back"), without the key. */
+static const char *unkeyed(sl_text_id id) {
+    const char *s = sl_tr(id);
+    return s[0] && s[1] == ' ' && s[2] == ' ' ? s + 3 : s;
+}
 static void center(sl_layout *l, int y, int size, const char *s) {
     text(l, 64, y, size, s);
     l->labels[l->label_count - 1].center = true;
@@ -184,7 +189,7 @@ void sl_ui_layout(sl_ui_model *m) {
         else if (online)
             text(l, 260, 648, 24,
                  !h->paired ? sl_tr(SL_T_PAIR_CONNECT_KEY)
-                 : games    ? sl_tr(SL_T_PLAY_KEY)
+                 : games && m->focus != 30 ? sl_tr(SL_T_PLAY_KEY)
                             : sl_tr(SL_T_OPEN_STEAM_KEY));
     } else if (m->page == SL_STREAM) {
         /* Full video, no persistent local touch target. */
@@ -204,14 +209,15 @@ void sl_ui_layout(sl_ui_model *m) {
                          m->network_test.progress > 100 ? 100.0 : m->network_test.progress);
             center(l, 480, 28, progress);
         }
-        button(l, 9, 40, 632, 180, 64, sl_tr(SL_T_CANCEL_KEY), SL_BACK, 0, false);
+        button(l, 9, 40, 632, 180, 64, unkeyed(SL_T_CANCEL_KEY), SL_BACK, 0, false);
     } else {
         switch (m->page) {
         case SL_MENU:
             strcpy(l->title, sl_tr(SL_T_STREAM_MENU));
             row(l, 0, sl_tr(SL_T_RESUME), SL_BACK, 0);
-            row(l, 1, sl_tr(SL_T_END_GAME), SL_OPEN_END_GAME, 0);
-            row(l, 2, sl_tr(SL_T_DISCONNECT), SL_OPEN_DISCONNECT, 0);
+            row(l, 1, sl_tr(SL_T_RECONNECT), SL_RECONNECT, 0);
+            row(l, 2, sl_tr(SL_T_END_GAME), SL_OPEN_END_GAME, 0);
+            row(l, 3, sl_tr(SL_T_DISCONNECT), SL_OPEN_DISCONNECT, 0);
             break;
         case SL_NETWORK_RESULT: {
             strcpy(l->title, sl_tr(SL_T_TEST_RESULT));
@@ -319,11 +325,14 @@ void sl_ui_layout(sl_ui_model *m) {
                       sl_tr(sl_i18n_language() == SL_LANG_ZH_CN ? SL_T_CHINESE
                             : sl_i18n_language() == SL_LANG_EN  ? SL_T_ENGLISH
                                                                 : SL_T_SYSTEM_LANGUAGE));
-            row(l, 1, sl_tr(SL_T_UPDATE_CHECK), SL_UPDATE_CHECK, 0);
-            row(l, 2, sl_tr(SL_T_SHORTCUT), SL_OPEN_SHORTCUT, 0);
-            value_row(l, 3, sl_tr(SL_T_GUIDE_KEY), SL_OPEN_GUIDE_KEY,
-                      sl_tr(m->guide_key == SL_GUIDE_KEY_CAPTURE ? SL_T_GUIDE_KEY_CAPTURE
-                                                               : SL_T_GUIDE_KEY_OFF));
+            if (NSL_UPDATE_OPTION)
+                row(l, 1, sl_tr(SL_T_UPDATE_CHECK), SL_UPDATE_CHECK, 0);
+            if (NSL_SHORTCUT_OPTION)
+                row(l, 2, sl_tr(SL_T_SHORTCUT), SL_OPEN_SHORTCUT, 0);
+            if (NSL_GUIDE_KEY_OPTION)
+                value_row(l, 3, sl_tr(SL_T_GUIDE_KEY), SL_OPEN_GUIDE_KEY,
+                          sl_tr(m->guide_key == SL_GUIDE_KEY_CAPTURE ? SL_T_GUIDE_KEY_CAPTURE
+                                                                   : SL_T_GUIDE_KEY_OFF));
             break;
         case SL_GUIDE_KEY:
             strcpy(l->title, sl_tr(SL_T_GUIDE_KEY));
@@ -435,21 +444,22 @@ void sl_ui_layout(sl_ui_model *m) {
                              : m->had_stream  ? sl_tr(SL_T_STREAM_INTERRUPTED)
                                               : sl_tr(SL_T_CONNECT_FAILED));
             text(l, 320, 232, 30, m->error);
-            if (m->cancel_only_error)
-                row(l, 1, sl_tr(SL_T_TEST_CLOSE), SL_BACK, 0);
-            else if ((m->intent.host.id || m->intent.type == SL_CMD_REMOTE_PAIR) && !m->ending_game)
+            if (!m->cancel_only_error && (m->intent.host.id || m->intent.type == SL_CMD_REMOTE_PAIR) &&
+                !m->ending_game)
                 row(l, 2, sl_tr(SL_T_RETRY), SL_RETRY, 0);
             break;
         default:
             break;
         }
         if (m->page != SL_STOPPING && m->page != SL_INSTALLING && m->page != SL_UPDATING &&
-            m->page != SL_CLOSING)
+            m->page != SL_CLOSING &&
+            /* Without a recommendation "Continue" already keeps the settings. */
+            !(m->page == SL_NETWORK_RESULT && !m->network_test.recommendation))
             button(l, 9, 320, 596, 640, 64,
                    m->page == SL_NETWORK_RESULT ? sl_tr(SL_T_TEST_KEEP)
                    : m->page == SL_CONNECTING || m->page == SL_PAIRING || m->page == SL_SAVING
-                       ? sl_tr(SL_T_CANCEL_KEY)
-                       : sl_tr(SL_T_BACK_KEY),
+                       ? unkeyed(SL_T_CANCEL_KEY)
+                       : unkeyed(SL_T_BACK_KEY),
                    SL_BACK, 0, false);
     }
     if (l->dialog) {
@@ -494,18 +504,13 @@ void sl_ui_layout(sl_ui_model *m) {
             }
             for (int i = 0; i < l->count; ++i) {
                 sl_control *c = &l->controls[i];
-                c->x = c->id == 9 ? 344 : 648;
+                c->x = l->count == 1 ? 496 : c->id == 9 ? 344 : 648;
                 c->y = 420;
                 c->w = 288;
                 c->h = 72;
-                if (c->id == 9)
-                    strcpy(c->label, sl_tr(SL_T_CANCEL_KEY));
-                else {
-                    char title[160];
-                    snprintf(title, sizeof(title), "A  %.150s", c->label);
-                    snprintf(c->label, sizeof(c->label), "%s", title);
-                    c->primary = true;
-                }
+                if (c->id == 9) /* alone, there is nothing to cancel */
+                    strcpy(c->label, l->count == 1 ? sl_tr(SL_T_TEST_CLOSE)
+                                                   : unkeyed(SL_T_CANCEL_KEY));
             }
             if (m->page == SL_STOPPING || m->page == SL_INSTALLING || m->page == SL_UPDATING) {
                 l->panel_x = 360;
@@ -601,9 +606,11 @@ void sl_ui_layout(sl_ui_model *m) {
             if (m->focus != 30 && m->focus != 31)
                 m->focus = m->cloud_ready && m->add_focus == 30 ? 30 : 31;
             m->add_focus = m->focus;
+        } else if (m->focus == 30 && count && sl_host_online(h, m->now)) {
+            /* Open Steam, above the games; h->focus keeps the game below. */
         } else if (m->focus < 40 || m->focus >= 40 + count)
             m->focus = count ? (h->focus >= 40 && h->focus < 40 + count ? h->focus : 40) : 0;
-        if (h)
+        if (h && m->focus != 30)
             h->focus = m->focus;
         if (m->games_host != (h ? h->id : 0)) {
             m->games_host = h ? h->id : 0;
@@ -629,11 +636,6 @@ void sl_ui_layout(sl_ui_model *m) {
                     SL_GAMES_LEFT + l->controls[i].arg * SL_CARD_STEP - (int)m->games_scroll;
         return;
     }
-    if (m->page == SL_CONNECTING || m->page == SL_NETWORK_TEST || m->page == SL_SAVING ||
-        m->page == SL_PAIRING) {
-        m->focus = 0; /* B/touch shortcut, never an A-selectable cancellation. */
-        return;
-    }
     bool found = false;
     for (int i = 0; i < l->count; ++i)
         if (l->controls[i].id == m->focus && !l->controls[i].disabled)
@@ -645,8 +647,10 @@ void sl_ui_layout(sl_ui_model *m) {
                 m->focus = l->controls[i].id;
                 break;
             }
+        if (m->page == SL_END_GAME || m->page == SL_FORGET)
+            m->focus = 9; /* a stray A must not end a game or remove a PC */
     }
-    if (l->compact || m->page == SL_SHORTCUT) {
+    if (m->page == SL_SHORTCUT) {
         m->focus = 0;
         for (int i = 0; i < l->count; ++i)
             if (l->controls[i].primary)

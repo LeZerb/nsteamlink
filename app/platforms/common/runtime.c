@@ -877,6 +877,7 @@ static void connected(IHS_Session *s, void *ctx) {
     pthread_mutex_lock(&r->lock);
     r->connected = true;
     r->facts.connected = true;
+    post_locked(r, (sl_runtime_event){.type = SL_EVENT_CONNECTED});
     pthread_mutex_unlock(&r->lock);
 }
 static void disconnected(IHS_Session *s, void *ctx) {

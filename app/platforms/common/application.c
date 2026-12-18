@@ -13,6 +13,7 @@
 #include "services/update_config.h"
 #include "stream_settings.h"
 #include "services/special_settings.h"
+#include "services/last_host.h"
 #include "ui/ui_events.h"
 #include "ui_audio.h"
 #include "updater.h"
@@ -44,6 +45,7 @@ typedef struct application {
     sl_app_lifecycle lifecycle;
     sl_command replacement;
     sl_auth_store replacement_store;
+    uint64_t last_host; /* clientId saved by sl_last_host_save */
 } application;
 static bool submit_runtime(application *a, const sl_command *cmd, const sl_auth_store *store) {
     bool ok = sl_runtime_submit(a->runtime, cmd, store);
@@ -97,8 +99,17 @@ static void remote_input(const sl_input_event *input, void *context) {
 }
 static void runtime_events(application *a) {
     sl_runtime_event e;
-    while (sl_runtime_poll(a->runtime, &e))
+    while (sl_runtime_poll(a->runtime, &e)) {
         sl_ui_runtime_event(&a->ui, &e);
+        /* A stream that started: preselect its host on the next start. */
+        uint64_t host = a->ui.intent.host.client_id;
+        if (e.type == SL_EVENT_CONNECTED && a->ui.streaming && !a->ui.intent.test_only && host &&
+            host != a->last_host) {
+            a->last_host = host;
+            if (!sl_last_host_save(sl_system_data_dir(), host))
+                sl_log("last host: save failed");
+        }
+    }
     sl_network_test_view test;
     if (sl_runtime_network_test(a->runtime, &test))
         sl_ui_network_test(&a->ui, &test);
@@ -302,10 +313,13 @@ int sl_application_run(int argc, char **argv) {
     if (auth >= 0)
         sl_stream_settings_preview(&store, sl_system_data_dir());
     sl_ui_init(&a->ui, &store);
+    a->last_host = sl_last_host_load(sl_system_data_dir());
+    sl_ui_select_last_host(&a->ui, a->last_host);
     a->ui.resolution = sl_video_settings_load(sl_system_data_dir());
     a->ui.update_check = sl_update_config_load(sl_system_data_dir());
     sl_update_ignored_load(sl_system_data_dir(), a->ui.ignored_update_version);
-    a->ui.guide_key = sl_special_settings_load(sl_system_data_dir());
+    a->ui.guide_key =
+        NSL_GUIDE_KEY_OPTION ? sl_special_settings_load(sl_system_data_dir()) : SL_GUIDE_KEY_OFF;
     sl_log_start();
     if (!offline)
         a->artwork = sl_artwork_create(sl_system_data_dir(), NULL, NULL);

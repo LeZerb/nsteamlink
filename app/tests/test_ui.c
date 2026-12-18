@@ -343,7 +343,9 @@ static void carousel(void) {
     assert(sl_ui_hit(&m.layout, 1100, 400) == 42);
     assert(!sl_ui_hit(&m.layout, 1250, 400));
     sl_ui_action(&m, SL_DOWN, 0);
-    sl_ui_action(&m, SL_UP, 0);
+    assert(m.focus == 40);
+    sl_ui_action(&m, SL_UP, 0); /* Open Steam, see open_steam_focus() */
+    sl_ui_action(&m, SL_DOWN, 0);
     assert(m.focus == 40);
     sl_ui_action(&m, SL_RIGHT, 0);
     assert(m.focus == 41 && m.games_target == 0);
@@ -447,12 +449,12 @@ static void overlay_interaction(void) {
     sl_ui_tick(&m, 320);
     sl_ui_action(&m, SL_OPEN_HOST_SETTINGS, 0);
     sl_ui_action(&m, SL_OPEN_FORGET, 0);
-    assert(m.focus == 102); /* A executes the named action; B cancels. */
+    assert(m.focus == 9); /* Cancel is preselected. */
     sl_ui_tick(&m, 540);
     sl_ui_action(&m, SL_BACK, 0);
     assert(m.leaving && m.page == SL_FORGET);
     sl_ui_activate(&m, 102);
-    assert(m.focus == 102);
+    assert(m.focus == 9);
     assert(m.store.registry.count == 1 && m.command.type == SL_CMD_NONE);
     sl_ui_tick(&m, 699);
     assert(m.page == SL_FORGET);
@@ -482,80 +484,135 @@ static void overlay_interaction(void) {
     assert(n == 2);
 }
 static void wait_screen_cancel_shortcut(void) {
-    const sl_page pages[] = {SL_CONNECTING, SL_SAVING, SL_PAIRING};
+    const sl_page pages[] = {SL_CONNECTING, SL_SAVING, SL_PAIRING, SL_NETWORK_TEST};
     for (unsigned i = 0; i < sizeof(pages) / sizeof(pages[0]); ++i) {
-        for (int touch = 0; touch < 2; ++touch) {
+        for (int way = 0; way < 3; ++way) {
             sl_ui_model m = model();
             m.page = pages[i];
+            m.entered_at = 4000;
             sl_ui_tick(&m, 4000);
             m.command.type = SL_CMD_NONE;
             uint64_t generation = m.generation;
+            assert(m.focus == 9 && m.layout.controls[0].label[1] != ' ');
+            /* Still the press that opened the screen: no cancellation. */
             sl_ui_action(&m, SL_DOWN, 0);
             sl_ui_action(&m, SL_ACCEPT, 0);
             assert(m.page == pages[i] && m.generation == generation && !m.command.type);
-            if (touch)
+            sl_ui_tick(&m, 4700);
+            if (way == 0)
                 sl_ui_activate(&m, 9);
             else
-                sl_ui_action(&m, SL_BACK, 0);
+                sl_ui_action(&m, way == 1 ? SL_BACK : SL_ACCEPT, 0);
             assert(m.page == SL_STOPPING && m.command.type == SL_CMD_CANCEL);
         }
     }
 }
-static void confirmation_shortcuts(void) {
-    const sl_page pages[] = {SL_FORGET, SL_DISCONNECT, SL_EXIT, SL_ERROR, SL_END_GAME};
-    const sl_command_type expected[] = {SL_CMD_FORGET, SL_CMD_STOP, SL_CMD_EXIT, SL_CMD_STREAM,
-                                        SL_CMD_END_GAME};
-    for (int p = 0; p < 5; ++p) {
-        for (int path = 0; path < 4; ++path) {
+/* Dialogs offer plain choices: the directions move between them, A confirms
+ * the chosen one, B only closes the dialog, a tap works on either. */
+static void dialog_choices(void) {
+    const struct {
+        sl_page page;
+        sl_command_type confirm;
+        bool cancel_first;
+    } cases[] = {{SL_EXIT, SL_CMD_EXIT, false},
+                 {SL_DISCONNECT, SL_CMD_STOP, false},
+                 {SL_ERROR, SL_CMD_STREAM, false},
+                 {SL_END_GAME, SL_CMD_END_GAME, true},
+                 {SL_FORGET, SL_CMD_FORGET, true}};
+    enum { ON_CONFIRM, ON_CANCEL, BACK, TAP_CONFIRM, TAP_CANCEL, PATHS };
+    for (unsigned n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n)
+        for (int path = 0; path < PATHS; ++path) {
             sl_ui_model m = model();
             add(&m, 7, "HOST");
             m.intent.host = m.store.registry.hosts[0];
-            m.page = pages[p];
+            m.page = cases[n].page;
             m.streaming = m.page == SL_DISCONNECT || m.page == SL_END_GAME;
             sl_ui_tick(&m, 1000);
-            sl_control positive = {0}, cancel = {0};
-            for (int i = 0; i < m.layout.count; ++i) {
-                if (m.layout.controls[i].primary)
-                    positive = m.layout.controls[i];
-                else
-                    cancel = m.layout.controls[i];
+            assert(m.layout.compact && m.layout.count == 2);
+            sl_control confirm = {0}, cancel = {0};
+            for (int i = 0; i < 2; ++i) {
+                sl_control c = m.layout.controls[i];
+                assert(!c.primary && strlen(c.label) > 2 && strncmp(c.label + 1, "  ", 2));
+                *(c.action == SL_BACK ? &cancel : &confirm) = c;
             }
-            assert(positive.id && positive.label[0] == 'A' && cancel.label[0] == 'B');
+            assert(confirm.id && cancel.id);
+            assert(m.focus == (cases[n].cancel_first ? cancel.id : confirm.id));
             sl_input_router r;
             sl_input_init(&r, &m, NULL, NULL, NULL);
-            /* Directional input cannot turn the advertised A action into cancel. */
-            key(&r, SL_KEY_LEFT, 1, 1000);
-            key(&r, SL_KEY_LEFT, 0, 1001);
-            assert(m.focus == positive.id);
-            if (path < 2) {
-                key(&r, path == 0 ? SL_KEY_A : SL_KEY_B, 1, 1010);
-                key(&r, path == 0 ? SL_KEY_A : SL_KEY_B, 0, 1011);
-            } else {
-                sl_control c = path == 2 ? positive : cancel;
+            /* There and back, then to the wanted choice; the layout keeps it. */
+            const sl_key moves[] = {SL_KEY_LEFT, SL_KEY_RIGHT,
+                                    path == ON_CANCEL ? SL_KEY_LEFT : SL_KEY_RIGHT};
+            for (int i = 0; i < 3; ++i) {
+                key(&r, moves[i], 1, 1010 + i * 20);
+                key(&r, moves[i], 0, 1011 + i * 20);
+                sl_ui_tick(&m, 1020 + i * 20);
+                assert(m.focus == (moves[i] == SL_KEY_LEFT ? cancel.id : confirm.id));
+            }
+            if (path == TAP_CONFIRM || path == TAP_CANCEL) {
+                sl_control c = path == TAP_CONFIRM ? confirm : cancel;
                 tap(&r, c.x + c.w / 2, c.y + c.h / 2);
+            } else {
+                key(&r, path == BACK ? SL_KEY_B : SL_KEY_A, 1, 1100);
+                key(&r, path == BACK ? SL_KEY_B : SL_KEY_A, 0, 1101);
             }
             sl_command command;
-            if (path == 0 || path == 2) {
-                assert(sl_ui_take_command(&m, &command) && command.type == expected[p]);
+            if (path == ON_CONFIRM || path == TAP_CONFIRM) {
+                assert(sl_ui_take_command(&m, &command) && command.type == cases[n].confirm);
                 assert(!sl_ui_take_command(&m, &command));
-                if (p == 0) {
-                    assert(m.store.registry.count == 0);
-                    assert(command.host.client_id == 7);
-                }
+                if (m.page == SL_HOME)
+                    assert(m.store.registry.count == 0 && command.host.client_id == 7);
             } else {
                 assert(m.store.registry.count == 1 && !m.closing);
-                if (p == 3) {
+                if (cases[n].page == SL_ERROR)
                     assert(sl_ui_take_command(&m, &command) && command.type == SL_CMD_CANCEL);
-                } else {
+                else
                     assert(m.leaving && !sl_ui_take_command(&m, &command));
-                }
             }
         }
-    }
+    /* Nothing to retry: a single button closes the message. */
     sl_ui_model m = model();
     sl_ui_error(&m, "网络不可用");
+    assert(m.layout.count == 1 && m.focus == 9);
+    assert(!strcmp(m.layout.controls[0].label, sl_tr(SL_T_TEST_CLOSE)));
     sl_ui_action(&m, SL_ACCEPT, 0);
-    assert(m.page == SL_ERROR && !m.command.type); /* No retry target: B only. */
+    assert(m.page == SL_STOPPING && m.command.type == SL_CMD_CANCEL);
+}
+/* No page except Home and the Switch-only questions names a key. */
+static void no_key_symbols(void) {
+    for (int page = 0; page <= SL_CLOSING; ++page) {
+        if (page == SL_HOME || sl_ui_fixed_keys((sl_page)page))
+            continue;
+        sl_ui_model m = model();
+        add(&m, 7, "HOST");
+        m.page = (sl_page)page;
+        sl_ui_tick(&m, 1000);
+        for (int i = 0; i < m.layout.count; ++i)
+            assert(strncmp(m.layout.controls[i].label + 1, "  ", 2));
+    }
+}
+/* Open Steam above the games: up reaches it, down returns to the same game. */
+static void open_steam_focus(void) {
+    sl_ui_model m = model();
+    add(&m, 7, "HOST");
+    sl_host *h = &m.store.registry.hosts[0];
+    h->paired = true;
+    for (int i = 0; i < 3; ++i) {
+        h->games[i].id = 100 + i;
+        snprintf(h->games[i].name, sizeof(h->games[i].name), "GAME %d", i);
+    }
+    sl_ui_tick(&m, 1000);
+    sl_ui_action(&m, SL_RIGHT, 0);
+    assert(m.focus == 41);
+    sl_ui_action(&m, SL_UP, 0);
+    sl_ui_tick(&m, 1010);
+    assert(m.focus == 30 && h->focus == 41 && has_label(&m, sl_tr(SL_T_OPEN_STEAM_KEY)));
+    sl_ui_action(&m, SL_LEFT, 0);
+    assert(m.focus == 30);
+    sl_ui_action(&m, SL_DOWN, 0);
+    assert(m.focus == 41);
+    sl_ui_action(&m, SL_UP, 0);
+    sl_ui_action(&m, SL_ACCEPT, 0);
+    assert(m.page == SL_CONNECTING && m.command.type == SL_CMD_STREAM && !m.command.game_id);
 }
 static sl_runtime_event update_event(const sl_ui_model *m, sl_event_type type, bool flag,
                                      const char *text) {
@@ -770,9 +827,10 @@ static void actionable_settings(void) {
     assert(!m.update_check && sl_ui_take_command(&m, &command) && m.cue == SL_CUE_TOGGLE);
     sl_ui_connected(&m);
     sl_ui_action(&m, SL_OPEN_MENU, 0);
-    assert(m.layout.count == 4 && !strcmp(m.layout.title, "串流"));
-    const sl_action session_actions[] = {SL_BACK, SL_OPEN_END_GAME, SL_OPEN_DISCONNECT};
-    for (int i = 0; i < 3; ++i) {
+    assert(m.layout.count == 5 && !strcmp(m.layout.title, "串流"));
+    const sl_action session_actions[] = {SL_BACK, SL_RECONNECT, SL_OPEN_END_GAME,
+                                         SL_OPEN_DISCONNECT};
+    for (int i = 0; i < 4; ++i) {
         assert(m.layout.controls[i].action == session_actions[i]);
         assert(m.layout.controls[i].kind == SL_CONTROL_ACTION);
     }
@@ -905,11 +963,11 @@ static void end_game_failure(void) {
     for (int i = 0; i < m.layout.count; ++i)
         assert(m.layout.controls[i].action != SL_RETRY);
     for (int i = 0; i < 3; ++i) {
-        sl_ui_action(&m, SL_ACCEPT, 0);
-        sl_ui_action(&m, SL_RETRY, 0); /* direct/stale action is guarded too */
+        sl_ui_action(&m, SL_RETRY, 0); /* direct/stale action is guarded */
         assert(!sl_ui_take_command(&m, &cmd));
     }
-    sl_ui_action(&m, SL_BACK, 0);
+    assert(m.layout.count == 1 && m.focus == 9);
+    sl_ui_action(&m, SL_ACCEPT, 0); /* the only button closes the message */
     assert(sl_ui_take_command(&m, &cmd) && cmd.type == SL_CMD_CANCEL);
     sl_ui_runtime_event(&m, &error); /* late failure after cancel */
     assert(m.page == SL_STOPPING && !m.ending_game);
@@ -1320,7 +1378,9 @@ int main(void) {
     carousel();
     session_end_events();
     wait_screen_cancel_shortcut();
-    confirmation_shortcuts();
+    dialog_choices();
+    no_key_symbols();
+    open_steam_focus();
     actionable_settings();
     explicit_cloud_pairing();
     overlay_interaction();

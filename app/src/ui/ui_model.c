@@ -126,8 +126,19 @@ void sl_ui_init(sl_ui_model *m, const sl_auth_store *s) {
     m->page = SL_HOME;
     m->network_ok = true;
     m->update_check = true;
-    m->guide_key = SL_GUIDE_KEY_CAPTURE;
+    m->guide_key = NSL_GUIDE_KEY_OPTION ? SL_GUIDE_KEY_CAPTURE : SL_GUIDE_KEY_OFF;
     sl_ui_layout(m);
+}
+void sl_ui_select_last_host(sl_ui_model *m, uint64_t client_id) {
+    sl_host_registry *r = &m->store.registry;
+    for (int i = 0; client_id && i < r->count; ++i)
+        if (r->hosts[i].client_id == client_id) {
+            r->selected = i; /* also offline: shown with its last address */
+            m->adding_host = false;
+            m->focus = r->hosts[i].focus;
+            sl_ui_layout(m);
+            return;
+        }
 }
 void sl_ui_error(sl_ui_model *m, const char *message) {
     /* This owner requires acknowledgement before cancellation. An unrelated
@@ -144,6 +155,8 @@ bool sl_ui_remote(const sl_ui_model *m) {
     return m->streaming && m->page == SL_STREAM;
 }
 void sl_ui_connected(sl_ui_model *m) {
+    m->reconnecting = false;
+    m->awaiting_frame = false; /* SL_EVENT_CONNECTED sets it again */
     m->had_stream = true;
     m->streaming = true;
     m->stream_started_at = m->now;
@@ -157,6 +170,7 @@ void sl_ui_stopped(sl_ui_model *m, bool unexpected) {
     if (m->ending_game && !unexpected)
         ++m->generation; /* retire late errors from the completed end-game operation */
     m->streaming = false;
+    m->awaiting_frame = false;
     m->debug = false;
     m->depth = 0;
     if (m->closing)
@@ -189,6 +203,15 @@ void sl_ui_tick(sl_ui_model *m, uint64_t now) {
     }
     if (m->leaving && now >= m->leave_at + 160)
         back_now(m);
+    /* Stream mode since the session came up, but no picture after 4 s: back
+     * to the connecting page until the first frame (SL_EVENT_FIRST_FRAME). */
+    if (m->awaiting_frame && m->streaming && m->page == SL_STREAM &&
+        now >= m->stream_started_at + 4000) {
+        m->awaiting_frame = false;
+        m->streaming = false;
+        m->depth = 0;
+        page(m, SL_CONNECTING);
+    }
     /* Offer a found update once, when nothing else is in progress. */
     if (m->update_version[0] && strcmp(m->update_version, m->ignored_update_version) &&
         !m->update_offered && m->page == SL_HOME && !m->depth &&
@@ -255,6 +278,10 @@ static void move(sl_ui_model *m, sl_action direction) {
         const sl_control *c = &m->layout.controls[i];
         if (c->disabled)
             continue;
+        /* The add-PC view focuses only its two buttons (ui_layout.c resets any
+         * other focus); skip the rest instead of jumping there for a frame. */
+        if (m->page == SL_HOME && sl_ui_adding_host(m) && c->id != 30 && c->id != 31)
+            continue;
         int dx = c->x + c->w / 2 - fx, dy = c->y + c->h / 2 - fy;
         int along = (direction == SL_LEFT    ? -dx
                      : direction == SL_RIGHT ? dx
@@ -269,17 +296,60 @@ static void move(sl_ui_model *m, sl_action direction) {
     if (best)
         m->focus = best;
 }
+/* Settings and the pages opened from them: X, which opens Settings, closes
+ * them all again (X has no other use there). */
+static bool settings_page(sl_page p) {
+    switch (p) {
+    case SL_SETTINGS:
+    case SL_AV_SETTINGS:
+    case SL_NETWORK_SETTINGS:
+    case SL_HOST_SETTINGS:
+    case SL_APP_SETTINGS:
+    case SL_GUIDE_KEY:
+    case SL_QUALITY:
+    case SL_RESOLUTION:
+    case SL_BANDWIDTH:
+    case SL_LANGUAGE:
+    case SL_FORGET:
+    case SL_SHORTCUT:
+        return true;
+    default:
+        return false;
+    }
+}
+/* Closes every page down to the first one on the stack (Home, with its
+ * focus). */
+static void close_all(sl_ui_model *m) {
+    if (m->depth > 1)
+        m->depth = 1;
+    back(m);
+}
+/* Screens that only wait, with at most a cancel button. They can replace the
+ * page under a repeated press of the A that started them, so A counts only
+ * after a moment. */
+#define WAIT_ACCEPT_MS 700
+static bool wait_page(const sl_ui_model *m) {
+    return m->page == SL_CONNECTING || m->page == SL_SAVING || m->page == SL_PAIRING ||
+           m->page == SL_NETWORK_TEST || m->page == SL_STOPPING;
+}
 static void action(sl_ui_model *m, sl_action a, int arg) {
     if (m->page == SL_CLOSING || m->leaving)
         return;
     if (a >= SL_LEFT && a <= SL_DOWN) {
-        if (m->layout.compact || m->page == SL_SHORTCUT || m->page == SL_UPDATE ||
-            m->page == SL_UPDATE_RESULT || m->page == SL_CONNECTING || m->page == SL_SAVING ||
-            m->page == SL_PAIRING || m->page == SL_NETWORK_TEST)
+        if (sl_ui_fixed_keys(m->page))
             return;
         if (m->page == SL_HOME && !sl_ui_adding_host(m)) {
             int count = sl_ui_game_count(m);
-            if (count && !m->games_dragging && (a == SL_LEFT || a == SL_RIGHT)) {
+            sl_host *host = selected(m);
+            if (count && !m->games_dragging && a == SL_UP && sl_host_online(host, m->now)) {
+                m->focus = 30; /* Open Steam, above the games */
+                sl_ui_layout(m);
+            } else if (count && m->focus == 30) {
+                if (a == SL_DOWN) {
+                    m->focus = host->focus;
+                    sl_ui_layout(m);
+                }
+            } else if (count && !m->games_dragging && (a == SL_LEFT || a == SL_RIGHT)) {
                 int index = m->focus >= 40 && m->focus < 40 + count ? m->focus - 40 : 0;
                 index += a == SL_LEFT ? -1 : 1;
                 if (index < 0)
@@ -295,9 +365,7 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
         return;
     }
     if (a == SL_ACCEPT) {
-        /* A must not activate the only B-labelled control on a wait screen. */
-        if (m->page == SL_CONNECTING || m->page == SL_SAVING || m->page == SL_PAIRING ||
-            m->page == SL_NETWORK_TEST)
+        if (wait_page(m) && m->now - m->entered_at < WAIT_ACCEPT_MS)
             return;
         sl_host *home_host = selected(m);
         if (m->page == SL_HOME && !sl_ui_adding_host(m) &&
@@ -305,9 +373,8 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
             sl_ui_action(m, SL_START, 0);
             return;
         }
-        if (m->layout.compact || m->page == SL_SHORTCUT || m->page == SL_UPDATE ||
-            m->page == SL_UPDATE_RESULT) {
-            /* Confirm dialogs advertise fixed A/B actions, not focus navigation. */
+        if (sl_ui_fixed_keys(m->page)) {
+            /* These advertise fixed A/B actions, not focus navigation. */
             for (int i = 0; i < m->layout.count; ++i)
                 if (m->layout.controls[i].primary) {
                     sl_ui_activate(m, m->layout.controls[i].id);
@@ -325,9 +392,10 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
     case SL_SELECT_HOST:
         if (m->page != SL_HOME)
             break;
-        if (h)
-            h->focus = m->focus;
-        else
+        if (h) {
+            if (m->focus != 30)
+                h->focus = m->focus;
+        } else
             m->add_focus = m->focus;
         int target = sl_ui_adding_host(m) ? m->store.registry.count : m->store.registry.selected;
         if (a == SL_SELECT_HOST) {
@@ -365,6 +433,8 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
     case SL_OPEN_SETTINGS:
         if (m->page == SL_HOME && !m->streaming)
             push(m, SL_SETTINGS);
+        else if (settings_page(m->page) && !m->streaming)
+            close_all(m);
         break;
     case SL_OPEN_SHORTCUT:
         if (m->page == SL_APP_SETTINGS && !m->streaming)
@@ -476,6 +546,10 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
         if (sl_ui_remote(m)) {
             m->depth = 0;
             push(m, SL_MENU);
+        } else if (m->streaming && (m->page == SL_MENU || m->page == SL_END_GAME ||
+                                    m->page == SL_DISCONNECT)) {
+            m->depth = 0; /* the menu keys close the menu and its dialogs again */
+            back(m);
         }
         break;
     case SL_DEBUG:
@@ -501,6 +575,24 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
     case SL_OPEN_DISCONNECT:
         if (m->streaming)
             push(m, SL_DISCONNECT);
+        break;
+    case SL_RECONNECT:
+        /* A stream request while streaming replaces the session: the
+         * application stops it like Disconnect (the game keeps running) and
+         * then starts the new one. No game id, so nothing is launched. */
+        if (m->streaming && m->page == SL_MENU) {
+            ++m->generation;
+            m->intent.game_id = 0;
+            m->intent.test_only = false;
+            m->streaming = false;
+            m->had_stream = false;
+            m->launch_at = m->now;
+            memset(&m->launch_card, 0, sizeof(m->launch_card));
+            m->depth = 0;
+            page(m, SL_CONNECTING);
+            m->reconnecting = true;
+            emit(m, SL_CMD_STREAM);
+        }
         break;
     case SL_CONFIRM_STOP:
         if (m->page == SL_DISCONNECT) {
