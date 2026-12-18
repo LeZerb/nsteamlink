@@ -1,0 +1,32 @@
+title: NSteamLink
+shortDescription: Steam Remote Play client with hardware video decoding
+iconUri: https://raw.githubusercontent.com/LeZerb/nsteamlink/webos/packaging/webos/icon_large.png
+manifestUrl: https://github.com/LeZerb/nsteamlink/releases/latest/download/com.github.lezerb.nsteamlink.manifest.json
+category: game
+pool: main
+description: |
+  NSteamLink streams games from a PC running Steam to your LG TV with Steam Remote Play. It is the
+  webOS port of [kxn/nsteamlink](https://github.com/kxn/nsteamlink), an open-source client for
+  Nintendo Switch.
+
+  ## Features
+
+  * Hardware H.264 decoding, with software decoding as a fallback
+  * Game controllers; the touchpad of PS4 and PS5 controllers moves the PC's mouse (experimental)
+  * The Magic Remote pointer works as the PC's mouse while streaming, including click and wheel
+  * Menus and basic game input with the TV remote alone
+
+  ## Requirements
+
+  * A PC with Steam installed, running and signed in, with Remote Play enabled
+  * PC and TV in the same network
+
+  Developed and tested on webOS 7.5. Other releases are untested.
+
+  This is an unofficial community client and is not affiliated with Valve.
+# Suggested by apps-repo (a lint warning while missing): add public HTTPS URLs of real screenshots.
+# screenshots:
+#   - url: https://raw.githubusercontent.com/LeZerb/nsteamlink/webos/docs/images/<file>.png
+#     caption: Home
+antiFeatures:
+  NonFreeDep: Needs the proprietary Steam client running on a PC, and the games you own there.
