@@ -1,0 +1,119 @@
+# Builds the webOS IPK. A tag x.y.z (digits only, no "v") publishes it as a
+# GitHub release; a manual run only uploads it as a workflow artifact.
+name: webOS release
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version x.y.z (empty: version in CMakeLists.txt). No release is created.'
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: webos-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  NDK_RELEASE: 2026.08-webos
+  NDK_SHA256: 2230a6351e5cce6fcb9d4fdcb4697335f223995401ef969c81744aaeb14c5344
+jobs:
+  ipk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Determine version
+        env:
+          VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+        run: |
+          if [[ -n "$VERSION" && ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::version must be x.y.z without leading zeros"
+            exit 1
+          fi
+          echo "NSL_WEBOS_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "WEBOS_NDK=$RUNNER_TEMP/webos-ndk" >> "$GITHUB_ENV"
+      - name: Install host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3 patchelf fonts-dejavu-core fonts-noto-cjk
+          sudo npm install -g @webos-tools/cli@3.2.6
+      - name: Check out ihslib
+        run: git submodule update --init --recursive third_party/ihslib
+      - name: Make scripts executable
+        # Committed from Windows without the executable bit. fileMode=false keeps
+        # this from marking the build as modified (".d" in the app's version).
+        run: |
+          git config core.fileMode false
+          chmod +x scripts/webos/*.sh
+      # The dependencies are installed into the NDK's sysroot, so the prepared
+      # NDK is cached as a whole.
+      - name: Restore prepared NDK
+        id: ndk
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/webos-ndk
+          key: webos-ndk-${{ env.NDK_RELEASE }}-${{ hashFiles('scripts/webos/build-deps.sh', 'scripts/webos/env.sh') }}
+      - name: Download NDK
+        if: steps.ndk.outputs.cache-hit != 'true'
+        run: |
+          archive="$RUNNER_TEMP/webos-ndk.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/openlgtv/buildroot-nc4/releases/download/$NDK_RELEASE/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz"
+          echo "$NDK_SHA256  $archive" | sha256sum -c -
+          mkdir -p "$WEBOS_NDK"
+          tar -xzf "$archive" -C "$WEBOS_NDK" --strip-components=1
+          rm "$archive"
+          "$WEBOS_NDK/relocate-sdk.sh"
+      - name: Build dependencies
+        if: steps.ndk.outputs.cache-hit != 'true'
+        run: scripts/webos/build-deps.sh
+      - name: Build IPK
+        run: scripts/webos/build.sh
+      - name: Check IPK and write Homebrew Channel manifest
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("build/webos/ipk/appinfo.json"))["version"])')"
+          if [[ -n "$NSL_WEBOS_VERSION" && "$version" != "$NSL_WEBOS_VERSION" ]]; then
+            echo "::error::IPK has version $version instead of $NSL_WEBOS_VERSION"
+            exit 1
+          fi
+          test -f build/webos/ipk/fonts/ui.ttf
+          test -f build/webos/ipk/fonts/cjk.ttc
+          cd build/webos/dist
+          id="$(cat ../../../packaging/webos/app-id)"
+          test -f "${id}_${version}_arm.ipk"
+          python3 ../../../scripts/webos/manifest.py "${id}_${version}_arm.ipk" --repo "$GITHUB_REPOSITORY"
+          cat "$id.manifest.json"
+          sha256sum ./*.ipk ./*.manifest.json | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webos-ipk
+          path: |
+            build/webos/dist/*.ipk
+            build/webos/dist/*.manifest.json
+            build/webos/dist/SHA256SUMS
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push'
+    needs: ipk
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: webos-ipk
+          path: release
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd release && sha256sum -c SHA256SUMS)
+          # A re-run for the same tag replaces the files of the existing release.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* --verify-tag --title "NSteamLink webOS $TAG" --notes "NSteamLink $TAG for LG webOS (IPK)."
+          fi
