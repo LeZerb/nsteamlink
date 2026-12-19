@@ -24,7 +24,7 @@ docs/               决策记录等文档
 cmake/              构建身份、素材嵌入和依赖构建适配
 packaging/switch/   HOME 入口 NPDM 描述
 assets/branding/    原创图标/背景与来源提示词
-.github/workflows/  双目标测试与 NRO 发版
+.github/workflows/  双目标构建检查与 webOS IPK 发版
 scripts/            构建脚本（唯一构建入口）
 third_party/        第三方库（submodule / vendored），禁止就地修改（IHSlib 例外见 §7/D-037）
 ```

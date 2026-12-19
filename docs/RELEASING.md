@@ -32,21 +32,15 @@ protobuf-c 固定 v1.5.0，hacBrewPack 固定提交；devkitPro 包的实际版�
 
 ## GitHub Actions
 
-日常 push / PR / 手动执行 `Build and release`：测试诊断 ON/OFF 两种桌面构建，交叉构建
-Release NRO。仅上传明确列出的用户产物与构建元数据。工作流不使用任何 keyset Secret。
+日常 push / PR / 手动执行 `Build`（`build.yml`）：测试诊断 ON/OFF 两种桌面构建，交叉构建
+Release NRO 并执行排除反例检查。它只检查能否构建，不响应标签，也不创建 Release；产物仅作为
+该次运行的附件保留。工作流不使用任何 keyset Secret。
 
-正式发布：修改根版本，更新 `CHANGELOG.md`（中文）、`CHANGELOG.en.md`（英文）及
-`.github/RELEASE_NOTES.md`（完整中英双语发布说明，包含对应贡献者致谢）。发布说明首行必须为
-`# NSteamLink vX.Y.Z`，工作流会核对它与标签一致，并用此文件发布 Release Notes。
-提交并完成测试后，推送与版本一致的 `vX.Y.Z` 标签。
-标签工作流发布带本机 HOME 安装功能的 NRO。测试失败或版本不一致都会停止。
-所有检查通过后先创建带全部附件的草稿，再公开 Release。手动运行分支工作流只构建；
-要重跑已存在标签的发布流程，在 Actions 中重跑该标签运行。上传失败留下的草稿需先检查
-并删除后重跑，避免覆盖用户已经下载的正式版本。
+正式发布只有 webOS 的 IPK：推送 `x.y.z` 标签（无 `v`）触发 `webos-release.yml`，
+见 [WEBOS.md](WEBOS.md)。
 
-附件：带版本和 short hash 的 `.nro`、完整哈希 JSON、诊断排除报告、SDK 包版本清单、SHA256SUMS。
-发版默认关闭诊断，不发布测试工具。源码由对应标签与 submodule 固定提交追溯。
-标签工作流仍构建诊断版本来执行排除反例检查，但不上传诊断包附件；分支工作流保留诊断制品。
+Switch 运行附件：带版本和 short hash 的 `.nro`、完整哈希 JSON、诊断排除报告、SDK 包版本清单、
+SHA256SUMS，以及单独的诊断制品。源码由对应提交与 submodule 固定提交追溯。
 
 ## 诊断构建
 

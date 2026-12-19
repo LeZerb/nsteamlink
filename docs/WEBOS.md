@@ -165,8 +165,8 @@ git push <remote> 0.7.4
 The tagged commit must contain the workflow; no secrets are needed. On a fork, workflows must be
 enabled once in the repository's Actions tab. "Run workflow" in the Actions tab builds the IPK as a
 workflow artifact only, without a release; GitHub offers it once the workflow is on the default
-branch. The NDK release is pinned by tag and checksum in the workflow. Upstream's `v*` tags do not
-trigger it.
+branch. The NDK release is pinned by tag and checksum in the workflow. It is the only workflow that
+publishes: `build.yml` just checks that the desktop and Switch versions build, and ignores tags.
 
 ### Homebrew Channel (webosbrew/apps-repo)
 

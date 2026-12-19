@@ -40,7 +40,7 @@ cd nsteamlink
 ## 桌面构建与测试
 
 依赖及环境说明见 [开发规范](../DEVELOPMENT.md)，CI 的具体安装命令见
-[Build and release](../.github/workflows/build.yml)。
+[Build](../.github/workflows/build.yml)。
 
 ```sh
 ./scripts/build-desktop.sh

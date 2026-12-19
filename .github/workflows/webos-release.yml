@@ -77,6 +77,13 @@ jobs:
             echo "::error::IPK has version $version instead of $NSL_WEBOS_VERSION"
             exit 1
           fi
+          # Settings > Application > link shows the tag only if the build found it.
+          build="$(python3 -c 'import json; print(json.load(open("build/webos/generated/build_identity.json"))["build"])')"
+          echo "Build: $build"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$build" != "$GITHUB_REF_NAME ("* ]]; then
+            echo "::error::build is labelled '$build' instead of $GITHUB_REF_NAME"
+            exit 1
+          fi
           test -f build/webos/ipk/fonts/ui.ttf
           test -f build/webos/ipk/fonts/cjk.ttc
           cd build/webos/dist

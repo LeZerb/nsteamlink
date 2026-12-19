@@ -1,15 +1,16 @@
-name: Build and release
+# Checks that the desktop and Switch versions build and pass their tests. It
+# never publishes: releases come only from webos-release.yml.
+name: Build
 on:
   push:
     branches: [main, 'codex/**']
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: build-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: true
 jobs:
   desktop:
     runs-on: ubuntu-24.04
@@ -59,7 +60,6 @@ jobs:
         run: |
           set -euo pipefail
           args=(--identity build/switch/generated/build_identity.json --nro build/switch/app/nsteamlink.nro --icon assets/branding/icon.jpg --require-clean)
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then args+=(--tag "$GITHUB_REF_NAME"); fi
           python3 scripts/validate-artifacts.py "${args[@]}"
           python3 scripts/collect-release.py --build build/switch --output build/release
           cp build/deps/devkitpro-packages.txt build/release/
@@ -67,7 +67,7 @@ jobs:
           python3 scripts/check-release-bundle.py build/release
       - uses: actions/upload-artifact@v7
         with:
-          name: switch-release
+          name: switch-build
           path: build/release/
           if-no-files-found: error
       - name: Build Switch diagnostics and video correctness probe
@@ -81,7 +81,6 @@ jobs:
         run: |
           python3 scripts/check-vcl-probe-build.py --build build/switch-deko --ordinary build/switch/app/nsteamlink.nro --output build/switch-deko/generated/vcl-probe-build.json
       - uses: actions/upload-artifact@v7
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           name: switch-deko-diagnostic
           path: |
@@ -91,30 +90,3 @@ jobs:
             app/tests/fixtures/video/*
             build/deps/devkitpro-packages.txt
           if-no-files-found: error
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [desktop, switch]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: switch-release
-          path: release
-      - name: Publish application artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          compgen -G 'release/*.nro' >/dev/null
-          (cd release && sha256sum -c SHA256SUMS)
-          python3 scripts/check-release-bundle.py release
-          test "$(head -n 1 .github/RELEASE_NOTES.md)" = "# NSteamLink $RELEASE_TAG"
-          # Create a draft first so an upload failure never leaves a half release visible.
-          gh release create "$RELEASE_TAG" release/* --verify-tag --draft --notes-file .github/RELEASE_NOTES.md --title "NSteamLink $RELEASE_TAG"
-          gh release edit "$RELEASE_TAG" --draft=false
