@@ -4,114 +4,103 @@
 
 # NSteamLink
 
-**把电脑上的 Steam 游戏，带到 Switch 上玩。**
+**Play your PC's Steam games on your Switch.**
 
-NSteamLink 是一款面向 Nintendo Switch 自制系统的 Steam Remote Play 客户端。
-电脑运行游戏，Switch 接收画面和声音，并把你的操作传回电脑。
-拿起 Joy-Con，选择电脑，就可以继续上次的游戏。
+NSteamLink is a Steam Remote Play client for Nintendo Switch homebrew.
+Your PC runs the game; your Switch receives video and audio and sends your controls back.
+Pick up your Joy-Con, choose a PC, and return to your last game.
 
-[下载最新版](https://github.com/kxn/nsteamlink/releases/latest) · [English](README.en.md) · [反馈问题](https://github.com/kxn/nsteamlink/issues)
+[Download](https://github.com/kxn/nsteamlink/releases/latest) · [简体中文](README.cn.md) · [Report an issue](https://github.com/kxn/nsteamlink/issues)
 
-![中文首页：带封面的最近游玩卡片](docs/images/home-zh.jpg)
+![Recent games on the English home screen](docs/images/home-en.jpg)
 
-## LG 电视（webOS）上的操作
+## Controls on an LG TV (webOS)
 
-本分支也可在 LG webOS 电视上运行。串流时，电视遥控器可当作手柄使用，其指针可当作电脑的鼠标。
-在首页按黄色键即可在应用内打开同样的说明。
+This fork also runs on LG webOS TVs. While streaming, the TV remote works as a controller, and its
+pointer as the PC's mouse. The same overview opens in the app with the yellow key on the home screen.
 
-![帮助窗口：串流时遥控器、指针、手柄及其触摸板的操作](docs/images/controls-zh.png)
+![Help window: what the remote, its pointer, a controller and its touchpad do while streaming](docs/images/controls.png)
 
-webOS 版本的更多说明（英文）：[docs/WEBOS.md](docs/WEBOS.md)。
+More about the webOS version: [docs/WEBOS.md](docs/WEBOS.md). For the Switch, see [Controls](#controls).
 
-## 能做什么
+## Features
 
-- **配对一次，随时连接**：首页持续查找电脑，分别保存每台电脑的配对和最近游戏。
-- **从最近游戏继续**：带封面的游戏卡片，选中即可请求电脑启动游戏并开始串流。
-- **适合掌机的操作**：摇杆、方向键和触摸都能浏览游戏；卡片支持横向平滑滚动。
-- **专心玩游戏**：全屏画面、Joy-Con 振动，菜单按需呼出，不常驻遮挡。
-- **陀螺仪输入**：将 Switch 六轴传给 Steam Input；在 Steam 手柄桌面布局中配置陀螺仪为鼠标后，可转动 Switch 控制指针。
-- **在 Switch 上结束游戏**：可以只断开串流，也可以请求电脑退出游戏。
-- **按自己的习惯使用**：中英文界面、画面偏好和界面提示音。
-- **从 HOME 菜单启动**：应用内添加启动入口，后续直接点图标打开。
-- **自动检查更新**：启动时提示新版本，确认后自动下载并替换 NRO。
+- **Pair once, connect again** — background PC discovery, with pairing and recent games saved per PC.
+- **Launch recent games** — browse game artwork and select a card to request game launch and streaming.
+- **Handheld navigation** — use sticks, the D-pad or touch, with smooth horizontal card scrolling.
+- **Full-screen play** — Joy-Con rumble and an on-demand menu that stays out of the way.
+- **Gyro input** — send Switch motion sensors to Steam Input. Configure gyro as a mouse in Steam's desktop controller layout to move the pointer by rotating the Switch.
+- **End games remotely** — disconnect while leaving the game running, or ask the PC to quit it.
+- **Make it yours** — English and Chinese, picture preferences and UI sounds.
+- **Launch from HOME** — add a shortcut from the app's options.
+- **Stay up to date** — on start, the app offers new releases and installs the NRO for you.
 
-## 开始游玩
+## Get started
 
-你需要一台能运行自制软件的 Switch，以及一台开启了 **Steam Remote Play** 的电脑。
-先让两台设备连接同一局域网；电脑需要保持开机并运行 Steam。
+You need a homebrew-capable Switch and a PC with **Steam Remote Play** enabled.
+Connect both devices to the same local network. Keep the PC on with Steam running.
 
-1. 从 [Releases](https://github.com/kxn/nsteamlink/releases/latest) 下载 `.nro` 文件。
-2. 将它保存为 SD 卡上的 `switch/nsteamlink/nsteamlink.nro`。
-3. 从相册打开 hbmenu，运行 NSteamLink，按 **A 添加到 HOME 菜单**并确认；返回后从 HOME 入口启动。也可以**按住 R 启动一个游戏**，从全内存 hbmenu 打开。
-4. 选择发现的电脑，将 Switch 显示的配对码输入电脑上的 Steam，按提示完成连接。
+1. Download the `.nro` file from [Releases](https://github.com/kxn/nsteamlink/releases/latest).
+2. Save it as `switch/nsteamlink/nsteamlink.nro` on your SD card.
+3. Open hbmenu from Album and run NSteamLink. Press **A to add a HOME Menu shortcut** and confirm, then return and launch it from HOME. Alternatively, **hold R while launching a game** and open NSteamLink from full-memory hbmenu.
+4. Select your PC, enter the pairing code shown on your Switch into Steam on the PC, and follow the prompts.
 
-**相册 applet 模式只用于安装 HOME 入口，不能串流。** 提示页按 A 安装、B 返回；安装入口不需要游戏卡，仍需自制系统支持自制应用的安装和启动。
+**Album applet mode supports shortcut installation, but cannot stream.** Press A to install or B to return. Installing the shortcut requires no game card; your CFW must support installing and launching homebrew applications.
 
-首次可以用 **Y 打开 Steam**。游玩后，首页会记录最近游戏；下次可以直接选择卡片启动。
+Use **Y to open Steam** on your first visit. Games played during streaming appear in your recent games for direct launch next time.
 
-没有已保存的网络测试结果时，连接会先测网，再继续串流；局域网也适用。
-结果页按 **A** 应用推荐设置并继续，按 **B** 保留原设置并继续；测网期间按 **B** 取消连接。
-也可以在选中在线电脑后打开 **X 设置 → 网络 → 网络测试** 单独测试，完成后返回网络设置。
-带宽设置中的“自动”和“无限制”可进行带宽测试；固定码率则测试该码率下的传输情况。
-测网失败时，关闭提示会取消此次连接并返回；不会自动续接或应用推荐设置。
+![Connecting with the selected game’s artwork as the background](docs/images/game-launch.jpg)
 
-普通串流建立底层连接时最多等待约 10 秒。连接建立后，暂时没有新画面会继续等待；
-连接故障、电脑明确结束会话或手动取消仍会结束串流。
+## Controls
 
-![启动游戏：以所选游戏封面为背景的连接界面](docs/images/game-launch.jpg)
-
-## 常用操作
-
-| 场景 | 操作 |
+| Action | Control |
 |---|---|
-| 选择游戏 | 左右推动摇杆／方向键，或触摸滑动卡片 |
-| 切换电脑 | L / R（多台电脑时显示提示） |
-| 启动所选游戏／确认 | A |
-| 打开 Steam | Y |
-| 打开设置 | X |
-| 返回／退出 | B |
-| 串流中呼出菜单 | 同时长按 **− 和 + 0.8 秒** |
-| 串流中发送 Steam Guide | 短按截图键（可在“设置 → 应用 → Steam Guide 键”中关闭） |
+| Select a game | Left/right on a stick or D-pad; swipe cards on the touchscreen |
+| Switch PCs | L / R, with hints shown when multiple PCs are available |
+| Launch the selected game / confirm | A |
+| Open Steam | Y |
+| Settings | X |
+| Back / exit | B |
+| Open the streaming menu | Hold **− and + together for 0.8 seconds** |
+| Send Steam Guide during streaming | Short-press Capture; disable under Settings → Application → Steam Guide key |
 
-Switch 客户端默认以 Switch Pro 模式连接 Steam，面键按字母对应。
-客户端可播放 Steam 发来的普通双路震动和 Nintendo 原生效果。
+The home screen and menus also support touch. **Disconnect** leaves the PC game running.
+**End game and disconnect** asks the host to quit the game, then disconnects. The streaming menu only offers Resume, End game and disconnect, and Disconnect; settings are available from the home screen.
 
-首页和菜单也支持触摸。串流菜单中的 **断开连接** 会让电脑上的游戏继续运行；
-**结束游戏并断开** 则请求主机退出游戏并断开连接。串流菜单仅保留继续游玩、结束游戏并断开、断开连接；设置从首页进入。
+Gyro actions follow the Steam Input layout on your PC. Desktop mouse control has been
+verified on hardware. Games need their own controller layouts; in-game behavior and
+compatibility have not yet been verified.
 
-![串流菜单：继续游玩、结束游戏与断开连接](docs/images/streaming-menu.jpg)
-陀螺仪动作由电脑上的 Steam Input 布局决定。桌面鼠标控制已经实机验证；游戏内需要
-分别配置对应游戏的手柄布局，游戏内效果及兼容性尚未验证。
+Open **Settings → Video & audio → Resolution** to choose Auto, 720p or 1080p.
+Auto selects 720p in handheld mode and 1080p when docked at each connection, targeting up to 60 fps.
+Changes apply on the next connection. Forced 1080p also works in handheld mode: the full video is
+received and decoded at 1080p, then scaled to the 720p panel. Docking changes local output dimensions;
+reconnect to select a new stream resolution. Host encoding settings and network conditions can limit
+the actual video dimensions and frame rate.
 
-在 **设置 → 画面与声音 → 分辨率** 中选择自动、720p 或 1080p。
-自动模式在每次连接时选择掌机 720p、底座 1080p，目标最高 60 帧；修改后下次连接生效。
-掌机也可手动选择 1080p：接收、解码完整的 1080p 视频，再缩放到 720p 内屏。
-插拔底座会切换本地输出尺寸，正在进行的串流分辨率保持不变；重新连接后按新模式选择。
-电脑的编码设置和网络情况仍可能限制实际视频尺寸与帧率。
+## Add a HOME Menu shortcut
 
-## 添加到 HOME 菜单
+Open **X Settings → Application → Add to HOME Menu** and confirm. No key file needs to be supplied manually.
+Your CFW must support homebrew application installation and launch.
 
-打开 **X 设置 → 应用 → 添加到 HOME 菜单**，确认后即可添加入口，无需手动提供密钥文件。
-这需要你的自制系统支持自制应用的安装与启动。
+The shortcut opens `switch/nsteamlink/nsteamlink.nro` on your SD card. Keep that file in place.
+To update, accept the update offered on start, or replace the file with the new NRO;
+you do not need to install the shortcut again. Turn the check off in **X Settings → Application**.
 
-入口会打开 SD 卡上的 `switch/nsteamlink/nsteamlink.nro`，请保留这个文件。
-升级时确认启动时的更新提示，或将新版 NRO 替换到同一路径即可，无需重复添加入口。
-可在 **X 设置 → 应用** 中关闭自动检查更新。
+![NSteamLink shortcut on the Switch HOME Menu](docs/images/home-menu-shortcut.jpg)
 
-![Switch HOME 菜单中的 NSteamLink 启动入口](docs/images/home-menu-shortcut.jpg)
+## Help and development
 
-## 获取帮助
+[Report an issue](https://github.com/kxn/nsteamlink/issues) with the version shown in **Settings → Application** (the link at the bottom),
+steps to reproduce, and a screenshot or error message.
 
-遇到问题可以 [提交 Issue](https://github.com/kxn/nsteamlink/issues)，附上 **设置 → 应用** 底部链接中
-显示的版本号、复现步骤，以及截图或错误提示，方便定位。
+For implementation details and source builds, see the [technical and development guide](docs/TECHNICAL.md) (Chinese).
 
-想了解实现或参与开发，请阅读 [技术与开发指南](docs/TECHNICAL.md)。
+## Credits and license
 
-## 致谢与许可
+Special thanks to **Sven** from our community group for providing an original-model Nintendo Switch for development and testing.
 
-特别感谢群友 **Sven** 提供初代 Nintendo Switch，支持本项目的开发与实机测试。
+Built with open-source projects including IHSlib, FFmpeg, SDL, libnx, devkitPro and nx-hbloader.
+NSteamLink is distributed under [GPLv3](https://www.gnu.org/licenses/gpl-3.0.html); third-party components retain their own licenses.
 
-感谢 IHSlib、FFmpeg、SDL、libnx、devkitPro 和 nx-hbloader 等开源项目。
-NSteamLink 以 [GPLv3](https://www.gnu.org/licenses/gpl-3.0.html) 发布，第三方组件遵循各自的许可证。
-
-本项目是社区开发的非官方客户端，与 Valve 或 Nintendo 无关联。
+This is an unofficial community client and is not affiliated with Valve or Nintendo.
