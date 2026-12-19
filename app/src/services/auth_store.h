@@ -6,6 +6,10 @@
 #ifndef NSL_DEFAULT_BITRATE_KBPS
 #define NSL_DEFAULT_BITRATE_KBPS 6000
 #endif
+/* Error correction of a new profile. */
+#ifndef NSL_DEFAULT_FEC
+#define NSL_DEFAULT_FEC 0
+#endif
 typedef struct sl_auth_store {
     uint64_t device_id;
     uint8_t secret[32];

@@ -123,5 +123,6 @@ message(STATUS "nsteamlink webOS port: app id ${NSL_WEBOS_APP_ID}, auto 1080p ${
 target_compile_definitions(nsl_ui PRIVATE NSL_GUIDE_KEY_OPTION=0 NSL_UPDATE_OPTION=0
                                           NSL_SHORTCUT_OPTION=0)
 target_compile_definitions(nsl_platform PRIVATE NSL_GUIDE_KEY_OPTION=0 NSL_HELP_OPTION=1)
-# New installations start with a 10 Mbps limit (upstream 6); saved settings stay.
-target_compile_definitions(nsl_ui PUBLIC NSL_DEFAULT_BITRATE_KBPS=10000)
+# New installations start with a 10 Mbps limit (upstream 6) and error correction
+# (upstream off); saved settings stay.
+target_compile_definitions(nsl_ui PUBLIC NSL_DEFAULT_BITRATE_KBPS=10000 NSL_DEFAULT_FEC=1)
