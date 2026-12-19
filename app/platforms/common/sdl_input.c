@@ -102,6 +102,10 @@ void sl_sdl_input(const void *native, void *ctx) {
         in.y = (e->type == SDL_MOUSEMOTION ? e->motion.y : e->button.y) / 720.0f;
         break;
     }
+    case SDL_MOUSEWHEEL:
+        sl_ui_scroll_hosts(ui, e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? e->wheel.y
+                                                                            : -e->wheel.y);
+        return;
     case SDL_CONTROLLERDEVICEREMOVED:
         in.type = SL_FOCUS_LOST;
         break;

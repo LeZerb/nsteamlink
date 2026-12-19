@@ -4,9 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 #if NSL_TEST_FORCE_1080
-#define UI_APP_VERSION NSL_APP_VERSION " [1080p TEST]"
+#define UI_BUILD_LABEL NSL_BUILD_LABEL " [1080p TEST]"
 #else
-#define UI_APP_VERSION NSL_APP_VERSION
+#define UI_BUILD_LABEL NSL_BUILD_LABEL
 #endif
 static void text(sl_layout *l, int x, int y, int size, const char *s) {
     if (l->label_count == 16)
@@ -115,6 +115,12 @@ static const char *home_function(const sl_ui_model *m, const sl_host *h, bool on
         return NULL;
     }
 }
+static bool any_online(const sl_ui_model *m) {
+    for (int i = 0; i < m->store.registry.count; ++i)
+        if (sl_host_online(&m->store.registry.hosts[i], m->now))
+            return true;
+    return false;
+}
 static void center(sl_layout *l, int y, int size, const char *s) {
     text(l, 64, y, size, s);
     l->labels[l->label_count - 1].center = true;
@@ -132,7 +138,7 @@ void sl_ui_layout(sl_ui_model *m) {
                       (m->page == SL_PAIRING && !sl_ui_pair_prompt_visible(m));
     l->dialog = m->page != SL_HOME && m->page != SL_STREAM && !connecting;
     if (m->page == SL_HOME) {
-        snprintf(l->title, sizeof(l->title), sl_tr(SL_T_APP_TITLE), UI_APP_VERSION);
+        snprintf(l->title, sizeof(l->title), "%s", sl_tr(SL_T_BRAND));
         {
             int selected = adding ? r->count : r->selected;
             int total = r->count + 1;
@@ -227,7 +233,7 @@ void sl_ui_layout(sl_ui_model *m) {
     } else if (m->page == SL_STREAM) {
         /* Full video, no persistent local touch target. */
     } else if (connecting) {
-        snprintf(l->title, sizeof(l->title), sl_tr(SL_T_APP_TITLE), UI_APP_VERSION);
+        snprintf(l->title, sizeof(l->title), "%s", sl_tr(SL_T_BRAND));
         center(l, 276, 44, sl_tr(m->page == SL_NETWORK_TEST ? SL_T_NETWORK_TEST : SL_T_CONNECTING));
         center(l, 354, 30, m->intent.host.name[0] ? m->intent.host.name : m->intent.text);
         if (m->page == SL_NETWORK_TEST) {
@@ -267,7 +273,9 @@ void sl_ui_layout(sl_ui_model *m) {
             const char *description =
                 sl_tr(m->network_test.recommendation == 1   ? SL_T_TEST_RECOMMEND_FAST
                       : m->network_test.recommendation == 2 ? SL_T_TEST_RECOMMEND_ENHANCED
-                                                            : SL_T_TEST_KEEP_SETTINGS);
+                      /* Rating 0: much loss or variation, or no timing at all. */
+                      : m->network_test.rating ? SL_T_TEST_CONNECTION_FINE
+                                               : SL_T_TEST_KEEP_SETTINGS);
             text(l, 320, 362, 26, description);
             row(l, 3, sl_tr(m->network_test.recommendation ? SL_T_TEST_APPLY : SL_T_TEST_CONTINUE),
                 SL_TEST_DECIDE, 1);
@@ -341,7 +349,31 @@ void sl_ui_layout(sl_ui_model *m) {
             value_row(l, 0, sl_tr(SL_T_BANDWIDTH), SL_OPEN_BANDWIDTH, rate);
             row(l, 1, sl_tr(SL_T_ERROR_CORRECTION), SL_FEC, 0);
             row(l, 2, sl_tr(SL_T_NETWORK_TEST), SL_RUN_NETWORK_TEST, 0);
-            l->controls[l->count - 1].disabled = !h || !sl_host_online(h, m->now);
+            break;
+        }
+        case SL_TEST_HOST: {
+            strcpy(l->title, sl_tr(SL_T_SELECT_PC));
+            if (!any_online(m)) {
+                text(l, 320, 236, 30, sl_tr(SL_T_NO_PC_ONLINE));
+                m->focus = 9;
+                break;
+            }
+            bool scrolls = r->count > SL_HOST_ROWS, chosen = m->focus == 9;
+            for (int i = m->hosts_top; i < r->count && i < m->hosts_top + SL_HOST_ROWS; ++i) {
+                const sl_host *pc = &r->hosts[i];
+                button(l, SL_HOST_ID + i, 312, SL_HOST_ROW_Y + (i - m->hosts_top) * SL_HOST_STEP,
+                       scrolls ? 632 : 656, 68, pc->name[0] ? pc->name : pc->address,
+                       SL_SELECT_TEST_HOST, i, false);
+                sl_control *c = &l->controls[l->count - 1];
+                c->disabled = !sl_host_online(pc, m->now);
+                snprintf(c->value, sizeof(c->value), "%s",
+                         sl_tr(c->disabled  ? SL_T_OFFLINE
+                               : pc->paired ? SL_T_ONLINE
+                                            : SL_T_UNPAIRED));
+                chosen = chosen || (c->id == m->focus && !c->disabled);
+            }
+            if (!chosen) /* went offline: do not slip to another PC */
+                m->focus = 9;
             break;
         }
         case SL_HOST_SETTINGS:
@@ -370,7 +402,19 @@ void sl_ui_layout(sl_ui_model *m) {
             value_row(l, NSL_GUIDE_KEY_OPTION ? 4 : NSL_SHORTCUT_OPTION ? 3 : NSL_UPDATE_OPTION ? 2 : 1,
                       sl_tr(SL_T_DIALOG_FOCUS), SL_OPEN_DIALOG_FOCUS,
                       m->confirm_first ? sl_tr(SL_T_CONFIRM) : unkeyed(SL_T_CANCEL_KEY));
+            /* The renderer puts a link symbol in place of "https://". */
+            const char *url = strstr(sl_tr(SL_T_PROJECT_URL), "://");
+            button(l, 8, 776, 552, 472, 64, url ? url + 3 : sl_tr(SL_T_PROJECT_URL), SL_OPEN_ABOUT,
+                   0, false);
             break;
+        case SL_ABOUT: {
+            char about[192];
+            strcpy(l->title, sl_tr(SL_T_ABOUT_TITLE));
+            snprintf(about, sizeof(about), sl_tr(SL_T_ABOUT_TEXT), UI_BUILD_LABEL,
+                     sl_tr(SL_T_PROJECT_URL));
+            text(l, 320, 236, 30, about);
+            break;
+        }
         case SL_HELP: /* the content is drawn by ui_renderer.c (draw_help) */
             strcpy(l->title, sl_tr(SL_T_HELP_TITLE));
             break;
@@ -502,7 +546,8 @@ void sl_ui_layout(sl_ui_model *m) {
             !(m->page == SL_NETWORK_RESULT && !m->network_test.recommendation))
             button(l, 9, 320, 596, 640, 64,
                    m->page == SL_NETWORK_RESULT ? sl_tr(SL_T_TEST_KEEP)
-                   : m->page == SL_CONNECTING || m->page == SL_PAIRING || m->page == SL_SAVING
+                   : m->page == SL_CONNECTING || m->page == SL_PAIRING || m->page == SL_SAVING ||
+                           m->page == SL_TEST_HOST
                        ? unkeyed(SL_T_CANCEL_KEY)
                        : unkeyed(SL_T_BACK_KEY),
                    SL_BACK, 0, false);
@@ -516,7 +561,8 @@ void sl_ui_layout(sl_ui_model *m) {
                     m->page == SL_RESOLUTION || m->page == SL_BANDWIDTH || m->page == SL_LANGUAGE;
         l->compact = m->page == SL_END_GAME || m->page == SL_DISCONNECT || m->page == SL_FORGET ||
                      m->page == SL_EXIT || m->page == SL_ERROR || m->page == SL_STOPPING ||
-                     m->page == SL_INSTALLING || m->page == SL_UPDATING;
+                     m->page == SL_INSTALLING || m->page == SL_UPDATING ||
+                     m->page == SL_ABOUT || (m->page == SL_TEST_HOST && !any_online(m));
         l->panel_x = 272;
         l->panel_y = 96;
         l->panel_w = 736;
@@ -532,6 +578,14 @@ void sl_ui_layout(sl_ui_model *m) {
                 c->w = 472;
                 c->y = c->id == 9 ? 624 : 172 + (c->id - 100) * (m->page == SL_MENU ? 104 : 88);
                 c->h = m->page == SL_MENU && c->id != 9 ? 88 : 72;
+                if (m->page == SL_APP_SETTINGS) {
+                    if (NSL_GUIDE_KEY_OPTION && c->id >= 100) /* five entries */
+                        c->y = 164 + (c->id - 100) * 76;
+                    else if (c->id == 8) { /* the project link, right above Back */
+                        c->y = 552;
+                        c->h = 64;
+                    }
+                }
                 if (m->page == SL_BANDWIDTH && c->id != 9) {
                     c->y = 156 + (c->id - 100) * 68;
                     c->h = 64;

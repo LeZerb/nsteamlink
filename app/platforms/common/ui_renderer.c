@@ -285,7 +285,8 @@ enum {
     ICON_POWER,
     ICON_PLAY,
     ICON_INFO,
-    ICON_AV
+    ICON_AV,
+    ICON_LINK
 };
 typedef struct icon_pen {
     float x, y;        /* point being shaded, icon units */
@@ -456,6 +457,21 @@ static void icon_shape(int icon, icon_pen *p) {
         ic_seg(p, 8.5f, 24, 19.5f, 24);
         ic_poly(p, (float[]){11.5f, 8.3f, 17.8f, 11.75f, 11.5f, 15.2f}, 3, .6f);
         break;
+    case ICON_LINK: { /* two chain links, along the diagonal */
+        float x = p->x, y = p->y;
+        p->x = 14 + (x - y) * .7071f;
+        p->y = 14 + (x + y - 28) * .7071f;
+        ic_seg(p, 11, 9, 7, 9);
+        ic_arc(p, 7, 14, 5, 180, 360);
+        ic_seg(p, 7, 19, 11, 19);
+        ic_seg(p, 17, 9, 21, 9);
+        ic_arc(p, 21, 14, 5, 0, 180);
+        ic_seg(p, 21, 19, 17, 19);
+        ic_seg(p, 9.5f, 14, 18.5f, 14);
+        p->x = x;
+        p->y = y;
+        break;
+    }
     case ICON_PLAY:
         ic_poly(p, (float[]){9, 6.5f, 22, 14, 9, 21.5f}, 3, 1.4f);
         break;
@@ -1444,6 +1460,8 @@ static int action_icon_id(sl_action a) {
         return ICON_REFRESH;
     case SL_OPEN_SHORTCUT:
         return ICON_HOME;
+    case SL_OPEN_ABOUT:
+        return ICON_LINK;
     case SL_OPEN_GUIDE_KEY:
         return ICON_GAMEPAD;
     case SL_OPEN_MANUAL:
@@ -1491,6 +1509,15 @@ static void action_icon(sl_gfx *r, sl_action a, int x, int y, sl_gfx_color c) {
             line(r, x + 14 + 11 * sinf(u), y + 15 - 11 * cosf(u), x + 14 + 11 * sinf(v),
                  y + 15 - 11 * cosf(v), c);
         }
+    } else if (a == SL_OPEN_ABOUT) {
+        for (int k = -1; k <= 1; k += 2) {
+            line(r, x + 14 + k * 3, y + 9, x + 14 + k * 8, y + 9, c);
+            line(r, x + 14 + k * 8, y + 9, x + 14 + k * 11, y + 12, c);
+            line(r, x + 14 + k * 11, y + 12, x + 14 + k * 11, y + 16, c);
+            line(r, x + 14 + k * 11, y + 16, x + 14 + k * 8, y + 19, c);
+            line(r, x + 14 + k * 8, y + 19, x + 14 + k * 3, y + 19, c);
+        }
+        line(r, x + 9, y + 14, x + 19, y + 14, c);
     } else if (a == SL_SOUND) {
         line(r, x + 3, y + 10, x + 9, y + 10, c);
         line(r, x + 3, y + 18, x + 9, y + 18, c);
@@ -1764,15 +1791,6 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
         if (!l->dialog) {
             draw_text(r, sl_tr(SL_T_BRAND), 52, centered_y(r, sl_tr(SL_T_BRAND), 28, 18, 44, 220),
                       220, 64, 28, fg);
-            draw_text(r, sl_tr(SL_T_PROJECT_URL), 276,
-                      centered_y(r, sl_tr(SL_T_PROJECT_URL), 24, 18, 44, 780), 780, 64, 24, muted);
-            char version[64];
-            snprintf(version, sizeof(version), sl_tr(SL_T_VERSION), NSL_APP_VERSION);
-            int w = text_width(r, version, 24) + 32;
-            rounded(r->renderer, (sl_gfx_rect){1228 - w, 23, w, 34}, 10,
-                    (sl_gfx_color){38, 53, 68, 255});
-            draw_text(r, version, 1244 - w, centered_y(r, version, 24, 23, 34, w), w, 48, 24,
-                      muted);
             rect(r->renderer, (sl_gfx_rect){52, 76, 1176, 1}, (sl_gfx_color){78, 103, 124, 60});
         } else {
             int x = l->panel_x + 40, y = l->panel_y + (l->drawer ? 78 : 36);
@@ -1812,6 +1830,15 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
     }
     if (m->page == SL_HELP)
         draw_help(r, l);
+    if (m->page == SL_TEST_HOST && !l->compact && m->store.registry.count > SL_HOST_ROWS) {
+        int h = (SL_HOST_ROWS - 1) * SL_HOST_STEP + 68, count = m->store.registry.count;
+        rounded(r->renderer, (sl_gfx_rect){962, SL_HOST_ROW_Y, 6, h}, 3,
+                (sl_gfx_color){43, 47, 57, 255});
+        rounded(r->renderer,
+                (sl_gfx_rect){962, SL_HOST_ROW_Y + h * m->hosts_top / count, 6,
+                              h * SL_HOST_ROWS / count},
+                3, muted);
+    }
     for (int i = 0; i < l->label_count; ++i) {
         const sl_label *t = &l->labels[i];
         int x = t->x, width = l->dialog ? l->panel_x + l->panel_w - 40 - x : 1216 - x;
@@ -1876,6 +1903,15 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
         bool hovered = focused_scene && c->id == m->hover && !focused && !c->disabled;
         bool back_button = c->id == 9; /* a dialog's Back/Cancel/Close */
         bool menu_row = l->drawer && !footer && !back_button;
+        if (c->action == SL_OPEN_ABOUT) { /* a link, not a settings entry */
+            int w = text_width(r, c->label, 24), x = box.x + (box.w - w - 38) / 2;
+            if (focused)
+                rounded(r->renderer, box, 8, fg);
+            action_icon(r->renderer, c->action, x, box.y + (box.h - 28) / 2, focused ? bg : muted);
+            draw_text(r, c->label, x + 38, centered_y(r, c->label, 24, box.y, box.h, w + 2), w + 2,
+                      box.h, 24, focused ? bg : muted);
+            continue;
+        }
         if (c->kind == SL_CONTROL_CHECKBOX) {
             int cx = box.x, cy = box.y + (box.h - 26) / 2;
             if (hovered)
@@ -1976,6 +2012,28 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
             if (disabled_submenu)
                 fill = (sl_gfx_color){26, 28, 34, 255};
             rounded(r->renderer, box, c->action == SL_RECENT ? 14 : 9, fill);
+        }
+        if (c->action == SL_SELECT_TEST_HOST) {
+            const sl_host *host = &m->store.registry.hosts[c->arg];
+            int value_w = text_width(r, c->value, 24), value_x = box.x + box.w - 24 - value_w;
+            sl_gfx_color text_ink = c->disabled ? disabled_ink : focused ? bg : fg;
+            sl_gfx_color value_ink = c->disabled ? disabled_ink : focused ? bg : muted;
+            rounded(r->renderer, (sl_gfx_rect){box.x + 24, box.y + (box.h - 12) / 2, 12, 12}, 6,
+                    c->disabled ? disabled_ink : host->paired ? green : amber);
+            char name[160];
+            snprintf(name, sizeof(name), "%s", c->label);
+            size_t n = strlen(name);
+            int room = value_x - 20 - (box.x + 52);
+            while (n && text_width(r, name, 30) > room) { /* shorten by whole characters */
+                while (n && ((unsigned char)name[--n] & 0xC0) == 0x80) {
+                }
+                snprintf(name + n, sizeof(name) - n, "\xe2\x80\xa6");
+            }
+            draw_text(r, name, box.x + 52, centered_y(r, "Hg", 30, box.y, box.h, room), room + 2,
+                      box.h, 30, text_ink);
+            draw_text(r, c->value, value_x, centered_y(r, "Hg", 24, box.y, box.h, value_w + 2),
+                      value_w + 2, box.h, 24, value_ink);
+            continue;
         }
         int size = footer || (back_button && !l->compact) ? 26 : 30;
         const char *label = footer ? c->label + 3 : c->label;

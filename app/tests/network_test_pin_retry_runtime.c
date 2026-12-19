@@ -259,6 +259,7 @@ static void one(enum scenario which, bool manual) {
         sl_ui_action(&a.ui, SL_OPEN_SETTINGS, 0);
         sl_ui_action(&a.ui, SL_OPEN_NETWORK_SETTINGS, 0);
         sl_ui_action(&a.ui, SL_RUN_NETWORK_TEST, 0);
+        sl_ui_action(&a.ui, SL_ACCEPT, 0); /* the PC selected on Home */
     } else
         sl_ui_action(&a.ui, SL_START, 0);
     sl_command cmd;

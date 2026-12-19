@@ -29,15 +29,22 @@ class ReleaseTests(unittest.TestCase):
             first = identity()
             self.assertFalse(first['dirty'])
             self.assertEqual(first['display_version'], '0.1.0+' + run('git', 'rev-parse', '--short=7', 'HEAD'))
+            short = run('git', 'rev-parse', '--short=7', 'HEAD')
+            self.assertEqual(first['build'], f'dev ({short})')
+            for tag, shown in (('other', 'dev'), ('v0.1.0', 'v0.1.0'), ('0.1.9', '0.1.9'), ('0.1.10', '0.1.10')):
+                run('git', 'tag', tag)
+                self.assertEqual(identity()['build'], f'{shown} ({short})')
             stamp = (root / 'generated/build_identity.h').stat().st_mtime_ns
             identity()
             self.assertEqual(stamp, (root / 'generated/build_identity.h').stat().st_mtime_ns)
             (root / 'source.c').write_text('second')
             self.assertTrue(identity()['dirty'])
             self.assertTrue(identity()['display_version'].endswith('.d'))
+            self.assertEqual(identity()['build'], f'0.1.10 ({short}-dirty)')
             run('git', 'commit', '-am', 'second')
             second = identity()
             self.assertFalse(second['dirty'])
+            self.assertTrue(second['build'].startswith('dev ('))
             self.assertNotEqual(first['commit'], second['commit'])
 
     def test_forwarder_retains_loader_mapping_permissions(self):

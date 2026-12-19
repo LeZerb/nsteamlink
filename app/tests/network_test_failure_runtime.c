@@ -137,6 +137,8 @@ static void one(bool manual, bool press_a, unsigned mode) {
         sl_ui_action(&a.ui, SL_OPEN_NETWORK_SETTINGS, 0);
     }
     sl_ui_action(&a.ui, manual ? SL_RUN_NETWORK_TEST : SL_START, 0);
+    if (manual)
+        sl_ui_action(&a.ui, SL_ACCEPT, 0); /* the PC selected on Home */
     sl_command cmd;
     assert(sl_ui_take_command(&a.ui, &cmd) && cmd.type == SL_CMD_STREAM && cmd.test_only == manual);
     assert(command(&a, &cmd));

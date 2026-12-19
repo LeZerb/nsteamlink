@@ -161,6 +161,7 @@ void sl_input_event_handle(sl_input_router *r, const sl_input_event *e, uint64_t
                 sl_ui_hit(&r->ui->layout, (int)(e->x * 1280), (int)(e->y * 720));
             r->touches[slot].remote = r->remote && !r->touches[slot].control;
             r->touches[slot].page = r->ui->page;
+            r->touches[slot].hosts_top = r->ui->hosts_top;
             r->touches[slot].host = r->ui->games_host;
             r->touches[slot].start_x = r->touches[slot].x = e->x;
             r->touches[slot].start_y = r->touches[slot].y = e->y;
@@ -203,6 +204,16 @@ void sl_input_event_handle(sl_input_router *r, const sl_input_event *e, uint64_t
             if (e->type == SL_TOUCH_UP && r->touches[slot].dragging)
                 sl_ui_release_games(
                     r->ui, now - r->touches[slot].at > 100 ? 0 : r->touches[slot].velocity);
+        }
+        if (e->type == SL_TOUCH_MOVE && r->touches[slot].page == SL_TEST_HOST &&
+            r->ui->store.registry.count > SL_HOST_ROWS) { /* drags the list */
+            float dy = (r->touches[slot].start_y - e->y) * 720;
+            if (r->touches[slot].moved || fabsf(dy) > 12) {
+                r->touches[slot].moved = true;
+                r->touches[slot].control = 0;
+                sl_ui_scroll_hosts(r->ui, r->touches[slot].hosts_top +
+                                              (int)lroundf(dy / SL_HOST_STEP) - r->ui->hosts_top);
+            }
         }
         r->touches[slot].x = e->x;
         r->touches[slot].y = e->y;

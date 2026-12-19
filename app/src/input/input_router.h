@@ -53,7 +53,7 @@ typedef struct sl_input_router {
     struct {
         bool used, remote, carousel, moved, dragging;
         int64_t id;
-        int control;
+        int control, hosts_top;
         sl_page page;
         float x, y, start_x, start_y, velocity;
         uint64_t at, host;

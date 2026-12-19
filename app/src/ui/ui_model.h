@@ -30,6 +30,8 @@ typedef enum sl_page {
     SL_GUIDE_KEY,
     SL_DIALOG_FOCUS,
     SL_HELP,
+    SL_ABOUT,
+    SL_TEST_HOST, /* which PC the network test is for */
     SL_MANUAL,
     SL_QUALITY,
     SL_RESOLUTION,
@@ -60,6 +62,7 @@ typedef enum sl_action {
     SL_DEBUG,
     SL_OPEN_SETTINGS,
     SL_OPEN_HELP,
+    SL_OPEN_ABOUT,
     SL_OPEN_AV_SETTINGS,
     SL_OPEN_NETWORK_SETTINGS,
     SL_OPEN_HOST_SETTINGS,
@@ -99,6 +102,7 @@ typedef enum sl_action {
     SL_SKIP_UPDATE,
     SL_FINISH_UPDATE,
     SL_RUN_NETWORK_TEST,
+    SL_SELECT_TEST_HOST,
     SL_TEST_DECIDE,
     SL_RECONNECT /* stream menu: new session, the game keeps running */
 } sl_action;
@@ -224,6 +228,7 @@ typedef struct sl_ui_model {
     uint64_t launch_at;
     sl_control launch_card; /* Captured before the HOME layout is replaced. */
     float games_scroll, games_target;
+    int hosts_top; /* SL_TEST_HOST: first PC shown */
     bool games_dragging;
     uint64_t games_host;
     uint64_t now, generation, entered_at, stream_started_at, pair_code_at;
@@ -271,3 +276,11 @@ bool sl_ui_adding_host(const sl_ui_model *);
 float sl_ui_scroll_limit(const sl_ui_model *);
 void sl_ui_drag_games(sl_ui_model *, float delta);
 void sl_ui_release_games(sl_ui_model *, float velocity);
+
+/* The PC list of SL_TEST_HOST: rows shown at once, their distance, and the id of
+ * the first PC's control. Scrolls by whole rows (wheel, dragging). */
+#define SL_HOST_ROWS    5
+#define SL_HOST_ROW_Y   196
+#define SL_HOST_STEP    76
+#define SL_HOST_ID      300
+void sl_ui_scroll_hosts(sl_ui_model *, int rows);

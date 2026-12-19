@@ -19,7 +19,7 @@ Pick up your Joy-Con, choose a PC, and return to your last game.
 This fork also runs on LG webOS TVs. While streaming, the TV remote works as a controller, and its
 pointer as the PC's mouse. The same overview opens in the app with the yellow key on the home screen.
 
-![Help window: what the remote, its pointer, a PlayStation touchpad and a controller do while streaming](docs/images/controls.png)
+![Help window: what the remote, its pointer, a controller and its touchpad do while streaming](docs/images/controls.png)
 
 More about the webOS version: [docs/WEBOS.md](docs/WEBOS.md). For the Switch, see [Controls](#controls).
 
@@ -91,7 +91,7 @@ you do not need to install the shortcut again. Turn the check off in **X Setting
 
 ## Help and development
 
-[Report an issue](https://github.com/kxn/nsteamlink/issues) with the version shown at the top right,
+[Report an issue](https://github.com/kxn/nsteamlink/issues) with the version shown in **Settings → Application** (the link at the bottom),
 steps to reproduce, and a screenshot or error message.
 
 For implementation details and source builds, see the [technical and development guide](docs/TECHNICAL.md) (Chinese).

@@ -246,8 +246,7 @@ static void emit(sl_ui_model *m, sl_command_type type) {
     m->command.guide_key = m->guide_key;
     m->command.confirm_first = m->confirm_first;
 }
-static void start(sl_ui_model *m, int game, bool test_only) {
-    sl_host *h = selected(m);
+static void start(sl_ui_model *m, sl_host *h, int game, bool test_only) {
     if (!h || !sl_host_online(h, m->now))
         return;
     m->had_stream = false;
@@ -269,6 +268,70 @@ static void start(sl_ui_model *m, int game, bool test_only) {
     m->pairing_code[0] = 0;
     page(m, SL_CONNECTING);
     emit(m, SL_CMD_STREAM);
+}
+/* SL_TEST_HOST lists the PCs in Home's order; only those online can be chosen.
+ * The next one online from `i` in steps of `by`, or -1. */
+static int online_host(const sl_ui_model *m, int i, int by) {
+    for (; i >= 0 && i < m->store.registry.count; i += by)
+        if (sl_host_online(&m->store.registry.hosts[i], m->now))
+            return i;
+    return -1;
+}
+static void scroll_hosts_to(sl_ui_model *m, int top) {
+    int last = m->store.registry.count - SL_HOST_ROWS;
+    m->hosts_top = top > last ? last : top;
+    if (m->hosts_top < 0)
+        m->hosts_top = 0;
+}
+static void choose_host(sl_ui_model *m, int i) {
+    m->focus = SL_HOST_ID + i;
+    if (i < m->hosts_top)
+        scroll_hosts_to(m, i);
+    else if (i >= m->hosts_top + SL_HOST_ROWS)
+        scroll_hosts_to(m, i - SL_HOST_ROWS + 1);
+}
+static void open_test_hosts(sl_ui_model *m) {
+    sl_host *home = selected(m);
+    int i = sl_host_online(home, m->now) ? (int)(home - m->store.registry.hosts)
+                                         : online_host(m, 0, 1);
+    push(m, SL_TEST_HOST);
+    m->hosts_top = 0;
+    m->focus = 9;
+    if (i >= 0)
+        choose_host(m, i);
+}
+static void move_test_host(sl_ui_model *m, sl_action direction) {
+    bool listed = m->focus >= SL_HOST_ID;
+    if (direction == SL_DOWN && listed) {
+        int i = online_host(m, m->focus - SL_HOST_ID + 1, 1);
+        if (i >= 0)
+            choose_host(m, i);
+        else { /* on to Cancel, with the last PCs in view */
+            m->focus = 9;
+            scroll_hosts_to(m, m->store.registry.count);
+        }
+    } else if (direction == SL_UP) {
+        int from = listed ? m->focus - SL_HOST_ID : m->store.registry.count;
+        int i = online_host(m, from - 1, -1);
+        if (i >= 0)
+            choose_host(m, i);
+        else if (listed) /* the first PCs, as far as the chosen one stays in view */
+            scroll_hosts_to(m, from - SL_HOST_ROWS + 1);
+    }
+}
+void sl_ui_scroll_hosts(sl_ui_model *m, int rows) {
+    if (m->page != SL_TEST_HOST || m->leaving || !rows)
+        return;
+    scroll_hosts_to(m, m->hosts_top + rows);
+    if (m->focus >= SL_HOST_ID) { /* stays in view */
+        int i = m->focus - SL_HOST_ID, end = m->hosts_top + SL_HOST_ROWS;
+        if (i < m->hosts_top)
+            i = online_host(m, m->hosts_top, 1);
+        else if (i >= end)
+            i = online_host(m, end - 1, -1);
+        m->focus = i >= m->hosts_top && i < end ? SL_HOST_ID + i : 9;
+    }
+    sl_ui_layout(m);
 }
 static void move(sl_ui_model *m, sl_action direction) {
     const sl_control *from = NULL;
@@ -307,6 +370,8 @@ static bool settings_page(sl_page p) {
     case SL_SETTINGS:
     case SL_AV_SETTINGS:
     case SL_NETWORK_SETTINGS:
+    case SL_ABOUT:
+    case SL_TEST_HOST:
     case SL_HOST_SETTINGS:
     case SL_APP_SETTINGS:
     case SL_GUIDE_KEY:
@@ -365,6 +430,9 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
                 show_game(m, index);
                 sl_ui_layout(m);
             }
+        } else if (m->page == SL_TEST_HOST) {
+            move_test_host(m, a);
+            sl_ui_layout(m);
         } else
             move(m, a);
         return;
@@ -417,16 +485,20 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
         break;
     case SL_START:
         if (m->page == SL_HOME)
-            start(m, -1, false);
+            start(m, h, -1, false);
         break;
     case SL_RECENT:
         if (m->page == SL_HOME && h && h->paired && sl_host_online(h, m->now) && arg >= 0 &&
             arg < sl_ui_game_count(m))
-            start(m, arg, false);
+            start(m, h, arg, false);
         break;
     case SL_RUN_NETWORK_TEST:
         if (m->page == SL_NETWORK_SETTINGS && !m->streaming)
-            start(m, -1, true);
+            open_test_hosts(m);
+        break;
+    case SL_SELECT_TEST_HOST: /* Home keeps its own selection */
+        if (m->page == SL_TEST_HOST && arg >= 0 && arg < m->store.registry.count)
+            start(m, &m->store.registry.hosts[arg], -1, true);
         break;
     case SL_TEST_DECIDE:
         if (m->page == SL_NETWORK_RESULT) {
@@ -626,6 +698,10 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
             emit(m, SL_CMD_SAVE);
             back(m);
         }
+        break;
+    case SL_OPEN_ABOUT:
+        if (m->page == SL_APP_SETTINGS && !m->streaming)
+            push(m, SL_ABOUT);
         break;
     case SL_OPEN_DIALOG_FOCUS:
         if (m->page == SL_APP_SETTINGS && !m->streaming) {

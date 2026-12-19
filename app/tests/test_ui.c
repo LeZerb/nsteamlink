@@ -679,6 +679,117 @@ static void help_page(void) {
     sl_ui_action(&m, SL_OPEN_MENU, 0);
     assert(m.page == SL_MENU);
 }
+/* The project link above Back in Settings > Application opens About. */
+static void about_page(void) {
+    sl_ui_model m = model();
+    sl_ui_layout(&m);
+    assert(!strcmp(m.layout.title, sl_tr(SL_T_BRAND))); /* no version or link on Home */
+    sl_ui_action(&m, SL_OPEN_ABOUT, 0);
+    assert(m.page == SL_HOME);
+    sl_ui_action(&m, SL_OPEN_SETTINGS, 0);
+    sl_ui_action(&m, SL_OPEN_APP_SETTINGS, 0);
+    layout_check(&m);
+    assert(m.focus == 100);
+    int bottom = 0, y = 0, back = 0;
+    for (int i = 0; i < m.layout.count; ++i) {
+        const sl_control *c = &m.layout.controls[i];
+        if (c->action == SL_OPEN_ABOUT) {
+            y = c->y;
+            assert(!strcmp(c->label, "github.com/LeZerb/nsteamlink"));
+        } else if (c->id == 9)
+            back = c->y;
+        else if (c->y + c->h > bottom)
+            bottom = c->y + c->h;
+    }
+    assert(y >= bottom && back > y);
+    for (int i = 0; i < m.layout.count - 1; ++i)
+        sl_ui_action(&m, SL_DOWN, 0);
+    assert(m.focus == 9);
+    sl_ui_action(&m, SL_UP, 0);
+    assert(m.focus == 8);
+    sl_ui_action(&m, SL_ACCEPT, 0);
+    assert(m.page == SL_ABOUT && m.layout.compact && m.layout.count == 1 && m.focus == 9);
+    assert(strstr(m.layout.labels[0].text, NSL_BUILD_LABEL) &&
+           strstr(m.layout.labels[0].text, sl_tr(SL_T_PROJECT_URL)));
+    layout_check(&m);
+    sl_ui_action(&m, SL_ACCEPT, 0);
+    sl_ui_tick(&m, m.now + 300);
+    assert(m.page == SL_APP_SETTINGS && m.focus == 8);
+}
+/* Network test: always asks which PC; offline ones are listed but not chosen. */
+static void open_test_list(sl_ui_model *m) {
+    sl_ui_action(m, SL_OPEN_SETTINGS, 0);
+    sl_ui_action(m, SL_OPEN_NETWORK_SETTINGS, 0);
+    sl_ui_activate(m, 102);
+    assert(m->page == SL_TEST_HOST);
+    sl_ui_tick(m, m->now + 400); /* in its place, for taps */
+    layout_check(m);
+}
+static void test_host_list(void) {
+    sl_ui_model m = model();
+    sl_input_router r;
+    sl_command cmd;
+    sl_input_init(&r, &m, NULL, NULL, NULL);
+    open_test_list(&m); /* no PC at all */
+    assert(m.layout.compact && m.layout.count == 1 && m.focus == 9);
+    assert(has_label(&m, sl_tr(SL_T_NO_PC_ONLINE)));
+    add(&m, 1, "Late"); /* found while the message is open */
+    assert(!m.layout.compact && m.layout.count == 2 && m.focus == 9);
+    sl_ui_action(&m, SL_UP, 0);
+    assert(m.focus == SL_HOST_ID);
+    m.store.registry.hosts[0].observed = false; /* chosen, then gone: back to the message */
+    sl_ui_layout(&m);
+    assert(m.layout.compact && m.focus == 9);
+    sl_ui_action(&m, SL_ACCEPT, 0);
+    sl_ui_tick(&m, m.now + 300);
+    assert(m.page == SL_NETWORK_SETTINGS && m.focus == 102 && !sl_ui_take_command(&m, &cmd));
+
+    m = model();
+    for (int i = 0; i < 12; ++i) {
+        char name[16];
+        snprintf(name, sizeof(name), "PC %d", i);
+        add(&m, i + 1, name);
+    }
+    sl_host *hosts = m.store.registry.hosts;
+    hosts[0].observed = hosts[4].observed = hosts[10].observed = hosts[11].observed = false;
+    m.store.registry.selected = 8; /* Home's PC is preselected and in view */
+    open_test_list(&m);
+    assert(m.focus == SL_HOST_ID + 8 && m.hosts_top == 4 && m.layout.count == SL_HOST_ROWS + 1);
+    sl_ui_action(&m, SL_DOWN, 0);
+    assert(m.focus == SL_HOST_ID + 9 && m.hosts_top == 5);
+    sl_ui_action(&m, SL_DOWN, 0); /* only offline ones below: shown, then Cancel */
+    assert(m.focus == 9 && m.hosts_top == 7);
+    layout_check(&m);
+    sl_ui_action(&m, SL_DOWN, 0);
+    assert(m.focus == 9);
+    const int up[] = {9, 8, 7, 6, 5, 3, 2, 1, 1}; /* skips 4; 0 is offline */
+    for (unsigned i = 0; i < sizeof(up) / sizeof(up[0]); ++i) {
+        sl_ui_action(&m, SL_UP, 0);
+        assert(m.focus == SL_HOST_ID + up[i]);
+        assert(up[i] >= m.hosts_top && up[i] < m.hosts_top + SL_HOST_ROWS);
+        layout_check(&m);
+    }
+    assert(m.hosts_top == 0 && m.layout.controls[0].disabled);
+    tap(&r, 400, SL_HOST_ROW_Y + 10); /* offline */
+    assert(m.page == SL_TEST_HOST && !sl_ui_take_command(&m, &cmd));
+    sl_ui_scroll_hosts(&m, 3); /* wheel: the choice stays in view */
+    assert(m.hosts_top == 3 && m.focus == SL_HOST_ID + 3);
+    sl_ui_scroll_hosts(&m, 100);
+    assert(m.hosts_top == 7 && m.focus == SL_HOST_ID + 7);
+    sl_ui_scroll_hosts(&m, -100);
+    assert(m.hosts_top == 0 && m.focus == SL_HOST_ID + 3);
+    sl_input_event e = {.type = SL_TOUCH_DOWN, .finger = 3, .x = .4f, .y = 500 / 720.f};
+    sl_input_event_handle(&r, &e, 200); /* dragging scrolls and chooses nothing */
+    e.type = SL_TOUCH_MOVE;
+    e.y = (500 - 2 * SL_HOST_STEP) / 720.f;
+    sl_input_event_handle(&r, &e, 210);
+    e.type = SL_TOUCH_UP;
+    sl_input_event_handle(&r, &e, 220);
+    assert(m.hosts_top == 2 && m.page == SL_TEST_HOST && !sl_ui_take_command(&m, &cmd));
+    tap(&r, 400, SL_HOST_ROW_Y + SL_HOST_STEP * 3 + 10); /* PC 5 */
+    assert(sl_ui_take_command(&m, &cmd) && cmd.type == SL_CMD_STREAM && cmd.test_only);
+    assert(cmd.host.id == hosts[5].id && m.store.registry.selected == 8);
+}
 /* Settings > Application: which button dialogs start on. */
 static void dialog_focus_setting(void) {
     sl_ui_model m = model();
@@ -1031,9 +1142,12 @@ static void actionable_settings(void) {
     assert(!strcmp(m.layout.controls[0].value, "清晰"));
     settings_category(&m, SL_OPEN_NETWORK_SETTINGS);
     assert(m.layout.controls[1].kind == SL_CONTROL_TOGGLE);
-    assert(m.layout.controls[2].kind == SL_CONTROL_ACTION && m.layout.controls[2].disabled);
-    sl_ui_activate(&m, m.layout.controls[2].id);
-    assert(m.page == SL_NETWORK_SETTINGS && !m.command.type);
+    assert(m.layout.controls[2].kind == SL_CONTROL_ACTION && !m.layout.controls[2].disabled);
+    sl_ui_activate(&m, m.layout.controls[2].id); /* also without a PC: says so */
+    assert(m.page == SL_TEST_HOST && m.layout.compact && !m.command.type);
+    sl_ui_action(&m, SL_BACK, 0);
+    sl_ui_tick(&m, m.now + 220);
+    assert(m.page == SL_NETWORK_SETTINGS);
     sl_ui_action(&m, SL_FEC, 0);
     assert(m.store.unreliable_fec && sl_ui_take_command(&m, &command));
     assert(command.type == SL_CMD_SAVE && command.unreliable_fec && m.cue == SL_CUE_TOGGLE);
@@ -1454,6 +1568,8 @@ static void network_test_flow(void) {
                 sl_ui_action(&m, SL_OPEN_NETWORK_SETTINGS, 0);
             }
             sl_ui_action(&m, manual ? SL_RUN_NETWORK_TEST : SL_START, 0);
+            if (manual)
+                sl_ui_action(&m, SL_ACCEPT, 0); /* the PC selected on Home */
             sl_command cmd;
             assert(sl_ui_take_command(&m, &cmd) && cmd.type == SL_CMD_STREAM &&
                    cmd.test_only == (bool)manual);
@@ -1478,6 +1594,14 @@ static void network_test_flow(void) {
             view.mean_ms = 2.5f;
             sl_ui_network_test(&m, &view);
             assert(m.page == SL_NETWORK_RESULT && m.focus == 9);
+            sl_ui_model unchanged = m; /* "fine" only if the connection was */
+            unchanged.network_test.recommendation = 0;
+            unchanged.network_test.rating = 1;
+            sl_ui_layout(&unchanged);
+            assert(has_label(&unchanged, sl_tr(SL_T_TEST_CONNECTION_FINE)));
+            unchanged.network_test.rating = 0;
+            sl_ui_layout(&unchanged);
+            assert(has_label(&unchanged, sl_tr(SL_T_TEST_KEEP_SETTINGS)));
             sl_ui_model confirm_first = m;
             confirm_first.confirm_first = true;
             confirm_first.focus = 0;
@@ -1544,6 +1668,7 @@ static void network_test_flow(void) {
         sl_ui_action(&m, SL_OPEN_SETTINGS, 0);
         sl_ui_action(&m, SL_OPEN_NETWORK_SETTINGS, 0);
         sl_ui_action(&m, SL_RUN_NETWORK_TEST, 0);
+        sl_ui_action(&m, SL_ACCEPT, 0);
         assert(sl_ui_take_command(&m, &cmd) && cmd.test_only);
         view = (sl_network_test_view){.generation = cmd.generation, .revision = 1,
                                       .phase = SL_TEST_RESULT, .test_only = true};
@@ -1571,6 +1696,7 @@ static void network_test_flow(void) {
     sl_ui_action(&m, SL_OPEN_SETTINGS, 0);
     sl_ui_action(&m, SL_OPEN_NETWORK_SETTINGS, 0);
     sl_ui_action(&m, SL_RUN_NETWORK_TEST, 0);
+    sl_ui_action(&m, SL_ACCEPT, 0);
     assert(sl_ui_take_command(&m, &cmd) && cmd.type == SL_CMD_STREAM && cmd.test_only);
     sl_runtime_event prompt = {.type = SL_EVENT_STREAM_AUTHORIZATION, .generation = cmd.generation};
     strcpy(prompt.text, "0042");
@@ -1614,6 +1740,8 @@ int main(void) {
     pointer_hover();
     dialog_focus_setting();
     help_page();
+    test_host_list();
+    about_page();
     no_key_symbols();
     open_steam_focus();
     actionable_settings();
@@ -1895,7 +2023,7 @@ int main(void) {
     sl_auth_store s, t;
     assert(sl_auth_load(&s, dir) == 1);
     assert(s.device_id && s.bitrate_kbps == NSL_DEFAULT_BITRATE_KBPS &&
-           sl_bitrate_valid(s.bitrate_kbps) && !s.unreliable_fec);
+           sl_bitrate_valid(s.bitrate_kbps) && s.unreliable_fec == NSL_DEFAULT_FEC);
     assert(sl_auth_load(&t, dir) == 0);
     assert(s.device_id == t.device_id && !memcmp(s.secret, t.secret, 32));
     s.quality = 2;
