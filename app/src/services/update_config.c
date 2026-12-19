@@ -88,3 +88,17 @@ bool sl_update_ignored_save(const char *dir, const char *version) {
     snprintf(contents, sizeof(contents), "%s\n", version);
     return save_config(dir, "update_ignored", contents);
 }
+bool sl_confirm_first_load(const char *dir) {
+    char path[512], line[32] = {0};
+    snprintf(path, sizeof(path), "%s/dialogs.conf", dir);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return false;
+    bool read = fgets(line, sizeof(line), f) != NULL;
+    fclose(f);
+    line[strcspn(line, "\r\n")] = 0;
+    return read && !strcmp(line, "focus=confirm");
+}
+bool sl_confirm_first_save(const char *dir, bool confirm_first) {
+    return save_config(dir, "dialogs", confirm_first ? "focus=confirm\n" : "focus=cancel\n");
+}

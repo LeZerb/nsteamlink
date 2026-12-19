@@ -14,6 +14,10 @@
 #ifndef NSL_SHORTCUT_OPTION
 #define NSL_SHORTCUT_OPTION 1
 #endif
+/* 1 on platforms whose input the Help page describes (webOS): "Help" on Home. */
+#ifndef NSL_HELP_OPTION
+#define NSL_HELP_OPTION 0
+#endif
 typedef enum sl_guide_key {
     SL_GUIDE_KEY_OFF = 0,
     SL_GUIDE_KEY_CAPTURE = 1,

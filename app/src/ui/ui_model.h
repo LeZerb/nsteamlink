@@ -28,6 +28,8 @@ typedef enum sl_page {
     SL_HOST_SETTINGS,
     SL_APP_SETTINGS,
     SL_GUIDE_KEY,
+    SL_DIALOG_FOCUS,
+    SL_HELP,
     SL_MANUAL,
     SL_QUALITY,
     SL_RESOLUTION,
@@ -57,11 +59,13 @@ typedef enum sl_action {
     SL_OPEN_MENU,
     SL_DEBUG,
     SL_OPEN_SETTINGS,
+    SL_OPEN_HELP,
     SL_OPEN_AV_SETTINGS,
     SL_OPEN_NETWORK_SETTINGS,
     SL_OPEN_HOST_SETTINGS,
     SL_OPEN_APP_SETTINGS,
     SL_OPEN_GUIDE_KEY,
+    SL_OPEN_DIALOG_FOCUS,
     SL_OPEN_ADD,
     SL_OPEN_REMOTE_PAIR,
     SL_OPEN_SHORTCUT,
@@ -90,6 +94,7 @@ typedef enum sl_action {
     SL_RETRY,
     SL_UPDATE_CHECK,
     SL_SET_GUIDE_KEY,
+    SL_SET_DIALOG_FOCUS,
     SL_CONFIRM_UPDATE,
     SL_SKIP_UPDATE,
     SL_FINISH_UPDATE,
@@ -125,7 +130,7 @@ typedef struct sl_command {
     sl_resolution resolution;
     bool test_only, accept_recommendation, security_pin_retry;
     sl_language language;
-    bool update_check;
+    bool update_check, confirm_first;
     sl_guide_key guide_key;
     char text[64];
 } sl_command;
@@ -212,6 +217,8 @@ typedef struct sl_ui_model {
     uint64_t leave_at;
     float leave_opacity;
     int focus;
+    int hover; /* control under a moving pointer, 0: none (sl_ui_hover) */
+    uint64_t hover_at;
     bool had_stream, cancel_only_error;
     bool reconnecting; /* SL_RECONNECT: the old session's stop is not the end */
     uint64_t launch_at;
@@ -227,6 +234,8 @@ typedef struct sl_ui_model {
     bool update_check, update_offered, update_succeeded;
     bool skip_update; /* Pending checkbox; persisted only by the confirm action. */
     sl_guide_key guide_key;
+    bool help; /* Home offers Help (NSL_HELP_OPTION) */
+    bool confirm_first; /* setting: dialogs start on their action, not on Cancel */
     char update_version[16];
     char ignored_update_version[16];
     sl_layout layout;
@@ -244,6 +253,12 @@ void sl_ui_stopped(sl_ui_model *m, bool unexpected);
 bool sl_ui_take_command(sl_ui_model *m, sl_command *out);
 int sl_ui_hit(const sl_layout *layout, int x, int y);
 void sl_ui_activate(sl_ui_model *m, int id);
+/* A pointer without a pressed button moved to x/y: highlights the control there
+ * (`hover`) and, where the directions could choose it too, selects it. Ends by
+ * itself after SL_HOVER_MS without movement; the selection stays. */
+#define SL_HOVER_MS 5000
+void sl_ui_hover(sl_ui_model *m, int x, int y, uint64_t now);
+void sl_ui_unhover(sl_ui_model *m);
 bool sl_ui_remote(const sl_ui_model *m);
 sl_discovery_source sl_ui_host_source(const sl_ui_model *, const sl_host *);
 

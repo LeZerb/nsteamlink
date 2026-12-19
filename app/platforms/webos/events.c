@@ -7,13 +7,15 @@
  * about webOS.
  *
  *   Arrows -> D-pad          OK   -> A
- *   Back   -> B              Blue -> X
- *   Red    -> Y
+ *   Back   -> B
  *   P-     -> left shoulder (previous host)
  *   P+     -> right shoulder (next host)
- *   Green  -> Guide (Steam overlay / Big Picture menu)
- *   Yellow -> opens the nsteamlink menu in a stream, and closes it again
- *             (see menu_press / yellow_key)
+ *   Colour keys (color_button):  in a stream       outside
+ *     Red                        X                 Y (open Steam)
+ *     Green                      Y                 Guide
+ *     Yellow                     Guide (Steam)     Help, and closes it again
+ *     Blue                       nsteamlink menu,  X (settings)
+ *                                and closes it again
  *   every other remote/keyboard key is ignored
  *
  * The UI uses A/B/X/Y and the shoulders for navigation; the mapping exposes
@@ -58,6 +60,10 @@ sl_glyph_style sl_platform_glyph_style(void) {
     return active_glyphs;
 }
 
+/* Make of the connected controller, or of the last one (see input_glyphs.h). */
+static sl_pad_family pad_family = SL_PAD_UNKNOWN;
+static bool pad_seen; /* any controller since the start, also of an unknown make */
+
 static SDL_Joystick *remote;
 static SDL_JoystickID remote_id = -1;
 static SDL_JoystickID detached_id = -1; /* the remote's own pending REMOVED event */
@@ -77,6 +83,51 @@ static int real_pads(void) {
     return n;
 }
 
+static sl_pad_family family_of(SDL_GameControllerType type) {
+    switch (type) {
+    case SDL_CONTROLLER_TYPE_XBOX360:
+    case SDL_CONTROLLER_TYPE_XBOXONE:
+        return SL_PAD_XBOX;
+    case SDL_CONTROLLER_TYPE_PS3:
+    case SDL_CONTROLLER_TYPE_PS4:
+    case SDL_CONTROLLER_TYPE_PS5:
+        return SL_PAD_PLAYSTATION;
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        return SL_PAD_NINTENDO;
+    default:
+        return SL_PAD_UNKNOWN;
+    }
+}
+
+/* The first connected controller of a known make; unknown only if there is no
+ * such one among them. Without any, the last one's make stays. */
+static void pad_family_update(void) {
+    bool any = false;
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        if (!SDL_IsGameController(i) || SDL_JoystickIsVirtual(i))
+            continue;
+        pad_seen = true;
+        sl_pad_family family = family_of(SDL_GameControllerTypeForIndex(i));
+        if (family != SL_PAD_UNKNOWN) {
+            pad_family = family;
+            return;
+        }
+        any = true;
+    }
+    if (any)
+        pad_family = SL_PAD_UNKNOWN;
+}
+
+/* Asked while the hint is drawn (same thread): looks at what is connected right
+ * now, whichever device started the stream and whatever events are pending. */
+sl_pad_family sl_platform_pad_family(void) {
+    pad_family_update();
+    return pad_family;
+}
+
 static void remote_attach(void) {
     if (remote)
         return;
@@ -87,9 +138,13 @@ static void remote_attach(void) {
     /* No button_mask: SDL then maps raw button i to controller button i
      * (a mask would renumber the raw buttons). Unused buttons stay released. */
     desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
-    /* Xbox 360 identity: Steam knows its layout; Guide opens the Steam menu. */
-    desc.vendor_id = 0x045e;
-    desc.product_id = 0x028e;
+    /* What Steam takes the remote for, and so which button symbols games show: a
+     * PlayStation controller (DualShock 4) if the last controller was one or none
+     * was seen yet, otherwise an Xbox 360 controller. Not a DualSense: ihslib
+     * announces that one with features the remote does not have. */
+    bool playstation = !pad_seen || pad_family == SL_PAD_PLAYSTATION;
+    desc.vendor_id = playstation ? 0x054c : 0x045e;
+    desc.product_id = playstation ? 0x09cc : 0x028e;
     desc.name = "webOS Remote";
     int index = SDL_JoystickAttachVirtualEx(&desc);
     if (index < 0)
@@ -179,10 +234,10 @@ static void remote_poll(void) {
 /* NSL_WEBOS_KEYLOG=1 logs every remote key event (diagnostics). */
 static bool keylog;
 
-/* Yellow opens the nsteamlink menu. Upstream opens it when Minus and Plus
+/* One key opens the nsteamlink menu. Upstream opens it when Minus and Plus
  * (Back and Start) are held together for 800 ms (input_router.c, in a stream);
  * the key presses both and keeps them held long enough, so a short press
- * suffices. Outside a stream the two buttons do nothing in the menus. */
+ * suffices. On the home screen the two buttons open Help (ui_model.c). */
 #define MENU_HOLD_MS 900
 static Uint32 menu_until;
 static bool menu_active, menu_key_down;
@@ -196,13 +251,48 @@ static void menu_press(void) {
     remote_button(SDL_CONTROLLER_BUTTON_START, true);
 }
 
-/* Yellow toggles the menu: it holds Minus+Plus (menu_press), which opens the
+/* The menu key toggles the menu: it holds Minus+Plus (menu_press), which opens the
  * stream menu and, while the menu or one of its dialogs is open, closes it
- * again (input_router.c). Outside a stream it does nothing. */
-static void yellow_key(bool down) {
+ * again (input_router.c). On the home screen it does the same with Help. */
+static void menu_key(bool down) {
     if (down)
         menu_press();
     menu_key_down = down;
+}
+
+/* What a colour key is right now. In a stream, also with its menu open, Blue is
+ * the menu key, as it opens the settings on the home screen. */
+#define MENU_KEY (-1)
+static bool streaming;
+
+void sl_platform_streaming(bool on) {
+    streaming = on;
+}
+
+static int color_button(int scancode) {
+    switch (scancode) {
+    case NSL_WEBOS_SC_RED:
+        return streaming ? SDL_CONTROLLER_BUTTON_X : SDL_CONTROLLER_BUTTON_Y;
+    case NSL_WEBOS_SC_GREEN:
+        return streaming ? SDL_CONTROLLER_BUTTON_Y : SDL_CONTROLLER_BUTTON_GUIDE;
+    case NSL_WEBOS_SC_YELLOW:
+        return streaming ? SDL_CONTROLLER_BUTTON_GUIDE : MENU_KEY;
+    default: /* Blue */
+        return streaming ? MENU_KEY : SDL_CONTROLLER_BUTTON_X;
+    }
+}
+
+/* The release goes to what the press was, also if a stream began or ended since. */
+static void color_key(int scancode, bool down) {
+    static int pressed[4] = {SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_GUIDE, MENU_KEY,
+                             SDL_CONTROLLER_BUTTON_X};
+    int *button = &pressed[scancode - NSL_WEBOS_SC_RED];
+    if (down)
+        *button = color_button(scancode);
+    if (*button == MENU_KEY)
+        menu_key(down);
+    else
+        remote_key((SDL_GameControllerButton)*button, down);
 }
 
 /* OK: the host's left mouse button while a stream takes input and the pointer
@@ -404,8 +494,11 @@ void sl_events_init(void) {
     keylog = keylog || nsl_webos_inputlog; /* the input log includes every key */
     const char *speed = getenv("NSL_WEBOS_TOUCHPAD_SPEED");
     touchpad_speed = speed && atof(speed) > 0 ? (float)atof(speed) : NSL_WEBOS_TOUCHPAD_SPEED;
-    ok_mouse = false;
+    ok_mouse = streaming = false;
     bool pads = real_pads() > 0;
+    pad_family = SL_PAD_UNKNOWN;
+    pad_seen = false;
+    pad_family_update();
     active_glyphs = pads ? SL_GLYPHS_CONTROLLER : SL_GLYPHS_REMOTE;
     if (!pads)
         remote_attach();
@@ -428,6 +521,7 @@ static bool translate(SDL_Event *event) {
             return true;
         }
         controller_added(event->cdevice.which);
+        pad_family_update();
         if (remote && real_pads() > 0) {
             /* Upstream keeps its current controller: remove the remote first
              * (queues its REMOVED event), then deliver this ADDED after it. */
@@ -448,6 +542,7 @@ static bool translate(SDL_Event *event) {
             detached_id = -1;
             return true;
         }
+        pad_family_update();
         if (event->cdevice.which == touchpad_pad)
             touchpad_drop();
         if (!remote && real_pads() == 0) {
@@ -494,23 +589,17 @@ static bool translate(SDL_Event *event) {
         case NSL_WEBOS_SC_BACK:
             remote_key(SDL_CONTROLLER_BUTTON_B, down);
             break;
-        case NSL_WEBOS_SC_BLUE:
-            remote_key(SDL_CONTROLLER_BUTTON_X, down);
-            break;
         case NSL_WEBOS_SC_RED:
-            remote_key(SDL_CONTROLLER_BUTTON_Y, down);
+        case NSL_WEBOS_SC_GREEN:
+        case NSL_WEBOS_SC_YELLOW:
+        case NSL_WEBOS_SC_BLUE:
+            color_key((int)event->key.keysym.scancode, down);
             break;
         case NSL_WEBOS_SC_CH_DOWN:
             remote_key(SDL_CONTROLLER_BUTTON_LEFTSHOULDER, down);
             break;
         case NSL_WEBOS_SC_CH_UP:
             remote_key(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, down);
-            break;
-        case NSL_WEBOS_SC_GREEN:
-            remote_key(SDL_CONTROLLER_BUTTON_GUIDE, down);
-            break;
-        case NSL_WEBOS_SC_YELLOW:
-            yellow_key(down);
             break;
         default:
             break;

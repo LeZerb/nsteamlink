@@ -43,6 +43,8 @@ typedef struct sl_input_router {
     uint32_t held, release;
     uint8_t axis_release;
     int axes[6];
+    bool hover_off; /* a key was used: the pointer has to leave hover_x/y first */
+    float hover_x, hover_y;
     bool remote, combo, combo_used, debug_used;
     uint64_t first_at, combo_at, debug_at, repeat_at;
     sl_action repeat;

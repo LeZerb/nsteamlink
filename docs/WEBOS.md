@@ -58,6 +58,8 @@ app/platforms/webos/events.c          remote → virtual gamepad (A/B/X/Y + shou
 app/platforms/webos/touchpad_evdev.c, .h  controller touchpad when SDL has no hidraw access
 app/platforms/webos/remote.h          stream-input flag shared by events.c and sensors.c
 app/platforms/webos/pointer.c, .h     Magic Remote pointer as the host mouse while streaming
+app/platforms/webos/pause.c, .h       Start + Steam button when a controller change opens the stream menu
+app/platforms/webos/tests/pause_test.c    host test of the pause sequence (native builds, ctest)
 app/platforms/webos/tests/pointer_test.c  host test of the pointer logic (native builds, ctest)
 app/platforms/webos/tests/events_test.c   host test of the remote/controller hand-over (native builds, ctest)
 app/platforms/webos/gfx.c             SDL renderer wrapper: transparent over the video plane, UI scaling, cursor
@@ -186,22 +188,33 @@ directory, so pairings do not carry over. Up to 2026-12 the id was `com.github.n
 
 ## Remote control
 
-The remote registers with SDL as a virtual gamepad ("webOS Remote", Xbox 360 id). Upstream treats
-it like any gamepad, in the UI and in the stream.
+The remote registers with SDL as a virtual gamepad ("webOS Remote"). Upstream treats it like any
+gamepad, in the UI and in the stream. Steam sees a PlayStation controller (DualShock 4 id) if no
+controller was connected since the app started or the last one was a PlayStation controller,
+otherwise an Xbox 360 controller (also after a Nintendo one).
 
 | Key | Action |
 |---|---|
 | Arrows | D-pad |
 | OK | A (confirm) |
 | Back | B (back / cancel) |
-| Blue | X (settings) |
-| Red | Y (start) |
 | P− (CH−) | left shoulder (previous host) |
 | P+ (CH+) | right shoulder (next host) |
-| Green | Guide (Steam overlay / Big Picture menu) |
-| Yellow | toggles the stream menu: presses Minus+Plus (held ~0.9 s, the way upstream opens the menu). In a stream this opens the nsteamlink menu; while the menu or one of its dialogs is open, Minus+Plus closes it again. No function outside a stream. |
+| Red, Green, Yellow, Blue | see the next table |
 | all other keys | no function |
 | Magic Remote pointer | in menus: touch (upstream behaviour); in a stream: the PC's mouse, see below |
+
+The colour keys mean something else while a stream runs, also with its menu open:
+
+| Key | In a stream | Outside |
+|---|---|---|
+| Red | X | Y (open Steam) |
+| Green | Y | Guide (no function in the menus) |
+| Yellow | Guide (Steam overlay / Big Picture menu) | opens and closes Help on the home screen |
+| Blue | opens and closes the nsteamlink menu; not sent to the PC | X (settings) |
+
+The menu key presses Minus+Plus and holds them ~0.9 s, the way upstream opens the menu; while the
+menu or one of its dialogs is open, Minus+Plus closes it again.
 
 Every remote press is held for at least 80 ms. If press and release arrive in the same event batch
 (a short tap, or webOS delivers both together), SDL would only pick up the virtual remote's state
@@ -215,14 +228,35 @@ counted from its events: SDL also announces the ones already connected at start.
 
 The whole menu can be operated with the remote (A/B/X/Y plus the shoulder buttons). Menus and
 dialogs show no key symbols: the directions (or the pointer) choose a button, OK presses it, and Back
-only closes the menu. "End game" and "Remove this PC" start on Cancel.
+only closes the menu. Dialogs start on Cancel; Settings > Application > "Default button" changes
+that to the confirming button (saved in `dialogs.conf`).
+
+Help on the home screen (yellow key, or a controller's two menu buttons) lists what the keys, the
+pointer, the touchpad and a controller do in a stream (`draw_help` in `ui_renderer.c`).
+
+The pointer selects the item it is over, with the same look as the directions give it. On the home
+screen, tabs and the buttons at the edges cannot be chosen with the directions; they get a lighter
+background while the pointer is on them. The text beside the OK symbol on the home screen names
+what the item under the pointer, or else the selected one, does.
 
 The UI shows button symbols for the active device: at start remote symbols if no controller is
 connected, otherwise controller symbols; afterwards it switches with each key press depending on
 its source. Remote → OK, Back (LG arrow), Blue/Red; controller → Xbox button with an offset,
 desaturated PlayStation shape behind it. `events.c` reports the active device through
 `sl_platform_glyph_style()` (`app/platforms/common/input_glyphs.h`); `ui_renderer.c` draws it
-(`button_badge`).
+(`button_badge`). The hint at stream start shows the menu buttons of the connected controller, or of
+the last one in this session (`sl_platform_pad_family()`, from SDL's controller type), plus the
+remote's blue key; all three makes if no known controller was seen.
+
+### Pausing the game on a controller change
+
+When a controller connects or disconnects during a stream, the stream menu opens (upstream behaviour).
+The port then also pauses the game on the PC (`app/platforms/webos/pause.c`): a short Start, and one
+second later the Steam button. Both go through the controller that is there after the change (the new
+one, or the remote's virtual one), once the PC has accepted it plus 500 ms
+(`NSL_WEBOS_PAUSE_SETTLE_MS=<ms>` overrides this). Further changes meanwhile send no second Start, and
+closing the menu or ending the stream stops the sequence. Opening the menu by hand sends nothing. A
+game that was already in its pause menu may resume on Start; online games do not pause.
 
 ### Pointer as mouse during streaming
 
@@ -277,7 +311,7 @@ follows if the touchpad is read from the kernel instead.
 
 The Switch-only settings "Steam Guide button", "Check for updates" and "Add to HOME Menu" are
 hidden on webOS (see [WEBOS-CHANGES.md](WEBOS-CHANGES.md)). The Steam button comes from the
-controller's Xbox/PS button or the remote's Green key.
+controller's Xbox/PS button or the remote's Yellow key in a stream.
 
 ## UI resolution
 

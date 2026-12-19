@@ -12,6 +12,7 @@ static void page(sl_ui_model *m, sl_page p) {
     m->ending_game = false;
     m->cancel_only_error = false;
     m->focus = 0;
+    m->hover = 0;
     m->entered_at = m->now;
 }
 static void push(sl_ui_model *m, sl_page p) {
@@ -203,6 +204,8 @@ void sl_ui_tick(sl_ui_model *m, uint64_t now) {
     }
     if (m->leaving && now >= m->leave_at + 160)
         back_now(m);
+    if (m->hover && now >= m->hover_at + SL_HOVER_MS)
+        m->hover = 0;
     /* Stream mode since the session came up, but no picture after 4 s: back
      * to the connecting page until the first frame (SL_EVENT_FIRST_FRAME). */
     if (m->awaiting_frame && m->streaming && m->page == SL_STREAM &&
@@ -241,6 +244,7 @@ static void emit(sl_ui_model *m, sl_command_type type) {
     m->command.language = sl_i18n_language();
     m->command.update_check = m->update_check;
     m->command.guide_key = m->guide_key;
+    m->command.confirm_first = m->confirm_first;
 }
 static void start(sl_ui_model *m, int game, bool test_only) {
     sl_host *h = selected(m);
@@ -306,6 +310,7 @@ static bool settings_page(sl_page p) {
     case SL_HOST_SETTINGS:
     case SL_APP_SETTINGS:
     case SL_GUIDE_KEY:
+    case SL_DIALOG_FOCUS:
     case SL_QUALITY:
     case SL_RESOLUTION:
     case SL_BANDWIDTH:
@@ -550,7 +555,14 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
                                     m->page == SL_DISCONNECT)) {
             m->depth = 0; /* the menu keys close the menu and its dialogs again */
             back(m);
-        }
+        } else if (m->page == SL_HELP)
+            back(m);
+        else
+            action(m, SL_OPEN_HELP, 0);
+        break;
+    case SL_OPEN_HELP: /* on Home also the menu keys */
+        if (m->help && m->page == SL_HOME && !m->streaming)
+            push(m, SL_HELP);
         break;
     case SL_DEBUG:
 #if NSL_DIAGNOSTICS
@@ -611,6 +623,19 @@ static void action(sl_ui_model *m, sl_action a, int arg) {
         if (m->page == SL_GUIDE_KEY && !m->streaming &&
             sl_guide_key_valid((sl_guide_key)arg)) {
             m->guide_key = (sl_guide_key)arg;
+            emit(m, SL_CMD_SAVE);
+            back(m);
+        }
+        break;
+    case SL_OPEN_DIALOG_FOCUS:
+        if (m->page == SL_APP_SETTINGS && !m->streaming) {
+            push(m, SL_DIALOG_FOCUS);
+            m->focus = m->confirm_first ? 101 : 100;
+        }
+        break;
+    case SL_SET_DIALOG_FOCUS:
+        if (m->page == SL_DIALOG_FOCUS && !m->streaming) {
+            m->confirm_first = arg != 0;
             emit(m, SL_CMD_SAVE);
             back(m);
         }
@@ -800,6 +825,31 @@ int sl_ui_hit(const sl_layout *l, int x, int y) {
             return c->id;
     }
     return 0;
+}
+/* Whether `focus` may be this control, as with the directions: pages with fixed
+ * keys have no choice, and Home chooses only among Open Steam and the games, or
+ * the two buttons of the add-PC view (ui_layout.c resets any other focus). */
+static bool selectable(const sl_ui_model *m, const sl_control *c) {
+    if (sl_ui_fixed_keys(m->page) || c->kind == SL_CONTROL_CHECKBOX)
+        return false;
+    if (m->page != SL_HOME)
+        return true;
+    return sl_ui_adding_host(m) ? c->id == 30 || c->id == 31
+                                : c->id == 30 || c->action == SL_RECENT;
+}
+void sl_ui_hover(sl_ui_model *m, int x, int y, uint64_t now) {
+    int id = m->leaving || m->page == SL_CLOSING ? 0 : sl_ui_hit(&m->layout, x, y);
+    int hover = m->hover, focus = m->focus;
+    m->hover = id;
+    m->hover_at = now;
+    for (int i = 0; id && i < m->layout.count; ++i)
+        if (m->layout.controls[i].id == id && selectable(m, &m->layout.controls[i]))
+            m->focus = id;
+    if (hover != m->hover || focus != m->focus)
+        sl_ui_layout(m); /* the footer names what is pointed at */
+}
+void sl_ui_unhover(sl_ui_model *m) {
+    m->hover = 0;
 }
 void sl_ui_activate(sl_ui_model *m, int id) {
     if (m->leaving)

@@ -42,6 +42,23 @@
 #define NSL_WEBOS_TOUCHPAD_TAP_SLOP 0.03f
 #endif
 
+/* Pausing the game when a controller change opens the stream menu (pause.h):
+ * length of each press, pause between Start and the Steam button, time the host
+ * gets to set up the new controller once it takes its reports (runtime override:
+ * NSL_WEBOS_PAUSE_SETTLE_MS=<ms>), and how long to wait for a controller. */
+#ifndef NSL_WEBOS_PAUSE_PRESS_MS
+#define NSL_WEBOS_PAUSE_PRESS_MS 100
+#endif
+#ifndef NSL_WEBOS_PAUSE_GAP_MS
+#define NSL_WEBOS_PAUSE_GAP_MS 1000
+#endif
+#ifndef NSL_WEBOS_PAUSE_SETTLE_MS
+#define NSL_WEBOS_PAUSE_SETTLE_MS 500
+#endif
+#ifndef NSL_WEBOS_PAUSE_READY_MS
+#define NSL_WEBOS_PAUSE_READY_MS 5000
+#endif
+
 /* Scancodes of the webOS SDL2 backport (SDL-webOS include/SDL_scancode.h).
  * Numeric so the port also builds against vanilla SDL2 headers. */
 enum {

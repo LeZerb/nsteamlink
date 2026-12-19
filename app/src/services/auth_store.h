@@ -1,6 +1,11 @@
 #pragma once
 #include "host_registry.h"
 #include <stddef.h>
+/* Bandwidth limit of a new profile; a platform's cmake can set another one that
+ * the menu offers (sl_bitrate_valid). */
+#ifndef NSL_DEFAULT_BITRATE_KBPS
+#define NSL_DEFAULT_BITRATE_KBPS 6000
+#endif
 typedef struct sl_auth_store {
     uint64_t device_id;
     uint8_t secret[32];

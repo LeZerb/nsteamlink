@@ -1,4 +1,5 @@
 #include "platform/application.h"
+#include "input_glyphs.h"
 #include "app_lifecycle.h"
 #include "artwork.h"
 #include "http_route.h"
@@ -317,6 +318,8 @@ int sl_application_run(int argc, char **argv) {
     sl_ui_select_last_host(&a->ui, a->last_host);
     a->ui.resolution = sl_video_settings_load(sl_system_data_dir());
     a->ui.update_check = sl_update_config_load(sl_system_data_dir());
+    a->ui.help = NSL_HELP_OPTION;
+    a->ui.confirm_first = sl_confirm_first_load(sl_system_data_dir());
     sl_update_ignored_load(sl_system_data_dir(), a->ui.ignored_update_version);
     a->ui.guide_key =
         NSL_GUIDE_KEY_OPTION ? sl_special_settings_load(sl_system_data_dir()) : SL_GUIDE_KEY_OFF;
@@ -408,6 +411,7 @@ int sl_application_run(int argc, char **argv) {
 #endif
         }
         sl_app_foreground(&a->lifecycle, sl_events_foreground());
+        sl_platform_streaming(a->ui.streaming);
         sl_artwork_pause(a->artwork, a->ui.streaming || a->ui.page != SL_HOME);
         sl_input_tick(&a->input, a->ui.now);
         sl_media_gate(sl_app_allow_remote(&a->lifecycle, sl_ui_remote(&a->ui)) &&
@@ -422,6 +426,7 @@ int sl_application_run(int argc, char **argv) {
             } else if (cmd.type == SL_CMD_SAVE) {
                 if (!sl_i18n_save(sl_system_data_dir(), cmd.language) ||
                     !sl_update_config_save(sl_system_data_dir(), cmd.update_check) ||
+                    !sl_confirm_first_save(sl_system_data_dir(), cmd.confirm_first) ||
                     !sl_video_settings_save(sl_system_data_dir(), cmd.resolution) ||
                     !sl_special_settings_save(sl_system_data_dir(), cmd.guide_key))
                     sl_ui_error(&a->ui, sl_tr(SL_T_SAVE_SETTINGS_FAILED));

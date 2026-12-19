@@ -202,7 +202,8 @@ void sl_ui_runtime_event(sl_ui_model *m, const sl_runtime_event *event) {
                                       .language = sl_i18n_language(),
                                       .resolution = m->resolution,
                                       .update_check = m->update_check,
-                                      .guide_key = m->guide_key};
+                                      .guide_key = m->guide_key,
+                                      .confirm_first = m->confirm_first};
         break;
     }
     case SL_EVENT_CLOSED:
@@ -235,7 +236,7 @@ void sl_ui_network_test(sl_ui_model *m, const sl_network_test_view *view) {
         m->page = SL_NETWORK_TEST;
     else if (view->phase == SL_TEST_RESULT) {
         m->page = SL_NETWORK_RESULT;
-        m->focus = 103; /* The apply/continue row; footer B keeps the old settings. */
+        m->focus = 0; /* ui_layout.c: the preselected button (confirm_first) */
     } else if (view->phase == SL_TEST_CONTINUING)
         m->page = SL_CONNECTING;
     else if (view->phase == SL_TEST_FAILED) {

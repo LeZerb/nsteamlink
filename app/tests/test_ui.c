@@ -507,25 +507,245 @@ static void wait_screen_cancel_shortcut(void) {
         }
     }
 }
+static void point(sl_input_router *r, const sl_control *c, int dx, uint64_t now) {
+    const sl_layout *l = &r->ui->layout;
+    sl_input_event e = {.type = SL_TOUCH_MOVE, .finger = INT64_MIN,
+                        .x = (c->x + l->offset_x + c->w / 2 + dx) / 1280.f,
+                        .y = (c->y + l->offset_y + c->h / 2) / 720.f};
+    sl_input_event_handle(r, &e, now);
+}
+/* A pointer highlights what it is over, and selects it where the directions
+ * could; it never presses anything by itself. */
+static bool has_enter_address(const sl_ui_model *m) {
+    char label[96];
+    snprintf(label, sizeof(label), "A  %s", sl_tr(SL_T_ENTER_ADDRESS));
+    return has_label(m, label);
+}
+static void pointer_hover(void) {
+    sl_ui_model m = model();
+    add(&m, 7, "HOST");
+    sl_host *h = &m.store.registry.hosts[0];
+    h->paired = true;
+    for (int i = 0; i < 3; ++i) {
+        h->games[i].id = 100 + i;
+        strcpy(h->games[i].name, "Game");
+    }
+    sl_ui_tick(&m, 1000);
+    sl_input_router r;
+    sl_input_init(&r, &m, NULL, NULL, NULL);
+    const sl_control blank = {.x = 2, .y = 2, .w = 2, .h = 2};
+    int games = 0, others = 0;
+    for (int i = 0; i < m.layout.count; ++i) {
+        sl_control c = m.layout.controls[i];
+        if (c.disabled || c.x + c.w / 2 >= 1240)
+            continue;
+        int before = m.focus;
+        float scroll = m.games_scroll;
+        point(&r, &c, 0, 1000);
+        sl_ui_tick(&m, 1000);
+        assert(m.hover == c.id && m.page == SL_HOME && m.command.type == SL_CMD_NONE);
+        assert(m.games_target == scroll); /* pointing never scrolls the list */
+        bool choice = c.action == SL_RECENT || c.id == 30;
+        /* The footer names the function of what is pointed at. */
+        const char *function = c.action == SL_RECENT        ? sl_tr(SL_T_PLAY_KEY) + 3
+                               : c.id == 30                 ? sl_tr(SL_T_OPEN_STEAM_KEY) + 3
+                               : c.action == SL_SELECT_HOST ? sl_tr(c.arg ? SL_T_ADD_A_PC : SL_T_SELECT_PC)
+                               : c.action == SL_PREV_HOST   ? sl_tr(SL_T_PREVIOUS_PC)
+                               : c.action == SL_NEXT_HOST   ? sl_tr(SL_T_NEXT_PC)
+                               : c.action == SL_OPEN_SETTINGS ? sl_tr(SL_T_SETTINGS_KEY) + 3
+                                                              : sl_tr(SL_T_EXIT_KEY) + 3;
+        char footer[96];
+        snprintf(footer, sizeof(footer), "A  %s", function);
+        assert(has_label(&m, footer));
+        assert(m.focus == (choice ? c.id : before));
+        games += c.action == SL_RECENT;
+        others += !choice;
+    }
+    assert(games > 1 && others > 2);
+    point(&r, &blank, 0, 1001);
+    assert(!m.hover && m.focus);
+    sl_ui_tick(&m, 1002); /* back to the selected control */
+    assert(has_label(&m, sl_tr(m.focus == 30 ? SL_T_OPEN_STEAM_KEY : SL_T_PLAY_KEY)));
+    m.adding_host = true;
+    m.cloud_ready = true;
+    sl_ui_tick(&m, 1003);
+    assert(m.focus == 31 && has_enter_address(&m));
+    sl_ui_action(&m, SL_DOWN, 0);
+    sl_ui_tick(&m, 1004);
+    char code[96];
+    snprintf(code, sizeof(code), "A  %s", sl_tr(SL_T_SHOW_PAIR_CODE));
+    assert(m.focus == 30 && has_label(&m, code));
+    m.adding_host = false;
+    sl_ui_tick(&m, 1005);
+
+    sl_ui_action(&m, SL_OPEN_SETTINGS, 0);
+    sl_ui_tick(&m, 1500);
+    sl_control first = m.layout.controls[0], second = m.layout.controls[1];
+    point(&r, &second, 0, 1500);
+    assert(m.focus == second.id && m.hover == second.id);
+    key(&r, SL_KEY_UP, 1, 1510); /* the keys go on from there and take over */
+    key(&r, SL_KEY_UP, 0, 1511);
+    assert(m.focus == first.id && !m.hover);
+    point(&r, &second, 3, 1520); /* trembling */
+    assert(m.focus == first.id && !m.hover);
+    point(&r, &second, 20, 1530);
+    assert(m.focus == second.id && m.hover == second.id);
+    sl_ui_tick(&m, 1530 + SL_HOVER_MS - 1);
+    assert(m.hover);
+    sl_ui_tick(&m, 1530 + SL_HOVER_MS); /* the pointer is hidden by now */
+    assert(!m.hover && m.focus == second.id);
+
+    m.page = SL_FORGET; /* Cancel stays preselected until the pointer moves */
+    m.focus = 0;
+    sl_ui_tick(&m, 9000);
+    assert(m.focus == 9);
+    for (int i = 0; i < 2; ++i) {
+        sl_control c = m.layout.controls[i];
+        point(&r, &c, 0, 9000);
+        assert(m.focus == c.id && m.page == SL_FORGET && m.command.type == SL_CMD_NONE);
+    }
+    sl_ui_action(&m, SL_BACK, 0);
+    int focus = m.focus;
+    point(&r, &m.layout.controls[0], 5, 9010); /* a closing dialog takes nothing */
+    assert(!m.hover && m.focus == focus);
+
+    /* Fixed keys (update offer): highlighted only, A keeps its meaning. */
+    m.leaving = false;
+    m.page = SL_UPDATE;
+    strcpy(m.update_version, "9.9.9");
+    m.focus = 0;
+    sl_ui_tick(&m, 9500);
+    focus = m.focus;
+    for (int i = 0; i < m.layout.count; ++i) {
+        sl_control c = m.layout.controls[i];
+        point(&r, &c, 0, 9500);
+        assert(m.hover == c.id && m.focus == focus);
+    }
+}
+/* Help on Home: its button, and the menu keys (the remote's yellow key), which
+ * also close it; nothing of it where the platform has no Help. */
+static void help_page(void) {
+    sl_ui_model m = model();
+    sl_input_router r;
+    sl_command cmd;
+    uint64_t now = 1000;
+    for (int help = 0; help < 2; ++help) {
+        m.help = help;
+        sl_ui_tick(&m, now += 300);
+        layout_check(&m);
+        const sl_control *entry = NULL;
+        for (int i = 0; i < m.layout.count; ++i)
+            if (m.layout.controls[i].action == SL_OPEN_HELP)
+                entry = &m.layout.controls[i];
+        assert((entry != NULL) == help);
+        sl_input_init(&r, &m, NULL, NULL, NULL);
+        for (int round = 0; round < 2; ++round) { /* opens, then closes */
+            key(&r, SL_KEY_MINUS, 1, now);
+            key(&r, SL_KEY_PLUS, 1, now);
+            key(&r, SL_KEY_MINUS, 0, now + 900);
+            key(&r, SL_KEY_PLUS, 0, now + 900);
+            sl_ui_tick(&m, now += 1000);
+            assert(m.page == (help && !round ? SL_HELP : SL_HOME));
+        }
+    }
+    sl_control entry = {0};
+    for (int i = 0; i < m.layout.count; ++i)
+        if (m.layout.controls[i].action == SL_OPEN_HELP)
+            entry = m.layout.controls[i];
+    point(&r, &entry, 0, now);
+    char footer[96];
+    snprintf(footer, sizeof(footer), "A  %s", sl_tr(SL_T_HELP_KEY) + 3);
+    assert(has_label(&m, footer));
+    for (int way = 0; way < 3; ++way) { /* Close by OK, by the pointer; Back */
+        tap(&r, entry.x + entry.w / 2, entry.y + entry.h / 2);
+        sl_ui_tick(&m, now += 300);
+        assert(m.page == SL_HELP && m.layout.dialog && m.layout.count == 1 && m.focus == 9);
+        layout_check(&m);
+        if (way == 1)
+            tap(&r, m.layout.controls[0].x + 10, m.layout.controls[0].y + 10);
+        else {
+            key(&r, way ? SL_KEY_B : SL_KEY_A, 1, now);
+            key(&r, way ? SL_KEY_B : SL_KEY_A, 0, now);
+        }
+        sl_ui_tick(&m, now += 300);
+        assert(m.page == SL_HOME && !sl_ui_take_command(&m, &cmd));
+    }
+    sl_ui_action(&m, SL_OPEN_SETTINGS, 0); /* elsewhere the menu keys do nothing */
+    sl_ui_action(&m, SL_OPEN_MENU, 0);
+    assert(m.page == SL_SETTINGS);
+    sl_ui_connected(&m); /* in a stream they open the stream menu */
+    sl_ui_action(&m, SL_OPEN_HELP, 0);
+    assert(m.page == SL_STREAM);
+    sl_ui_action(&m, SL_OPEN_MENU, 0);
+    assert(m.page == SL_MENU);
+}
+/* Settings > Application: which button dialogs start on. */
+static void dialog_focus_setting(void) {
+    sl_ui_model m = model();
+    sl_command cmd;
+    for (int confirm = 1; confirm >= 0; --confirm) {
+        sl_ui_action(&m, SL_OPEN_SETTINGS, 0);
+        sl_ui_action(&m, SL_OPEN_APP_SETTINGS, 0);
+        const sl_control *entry = NULL;
+        for (int i = 0; i < m.layout.count; ++i)
+            if (m.layout.controls[i].action == SL_OPEN_DIALOG_FOCUS)
+                entry = &m.layout.controls[i];
+        assert(entry && entry->y + entry->h <= 624); /* above Back */
+        assert(!strcmp(entry->value, confirm ? sl_tr(SL_T_CANCEL_KEY) + 3 : sl_tr(SL_T_CONFIRM)));
+        layout_check(&m);
+        sl_ui_activate(&m, entry->id);
+        assert(m.page == SL_DIALOG_FOCUS && m.focus == (confirm ? 100 : 101));
+        layout_check(&m);
+        sl_ui_activate(&m, confirm ? 101 : 100);
+        assert(m.confirm_first == (bool)confirm && sl_ui_take_command(&m, &cmd));
+        assert(cmd.type == SL_CMD_SAVE && cmd.confirm_first == (bool)confirm);
+        sl_ui_tick(&m, m.now + 200);
+        sl_ui_action(&m, SL_OPEN_SETTINGS, 0); /* closes them all */
+        sl_ui_tick(&m, m.now + 200);
+        assert(m.page == SL_HOME);
+        /* Saves triggered by playing keep it. */
+        if (!m.store.registry.count)
+            add(&m, 3, "HOST");
+        sl_runtime_event activity = {.type = SL_EVENT_ACTIVITY, .generation = m.generation,
+                                     .host = m.store.registry.hosts[0]};
+        sl_ui_runtime_event(&m, &activity);
+        assert(sl_ui_take_command(&m, &cmd) && cmd.confirm_first == (bool)confirm);
+    }
+    char dir[] = "/tmp/nsl-dialogs-XXXXXX", path[512];
+    assert(mkdtemp(dir));
+    assert(!sl_confirm_first_load(dir)); /* no file: Cancel */
+    assert(sl_confirm_first_save(dir, true) && sl_confirm_first_load(dir));
+    assert(sl_confirm_first_save(dir, false) && !sl_confirm_first_load(dir));
+    snprintf(path, sizeof(path), "%s/dialogs.conf", dir);
+    const char *invalid[] = {"", "focus=", "focus=confirmed\n", "confirm\n"};
+    for (int i = 0; i < 4; ++i) {
+        FILE *f = fopen(path, "w");
+        assert(f && fputs(invalid[i], f) >= 0 && !fclose(f));
+        assert(!sl_confirm_first_load(dir));
+    }
+    assert(!remove(path) && !rmdir(dir));
+}
 /* Dialogs offer plain choices: the directions move between them, A confirms
  * the chosen one, B only closes the dialog, a tap works on either. */
 static void dialog_choices(void) {
     const struct {
         sl_page page;
         sl_command_type confirm;
-        bool cancel_first;
-    } cases[] = {{SL_EXIT, SL_CMD_EXIT, false},
-                 {SL_DISCONNECT, SL_CMD_STOP, false},
-                 {SL_ERROR, SL_CMD_STREAM, false},
-                 {SL_END_GAME, SL_CMD_END_GAME, true},
-                 {SL_FORGET, SL_CMD_FORGET, true}};
+    } cases[] = {{SL_EXIT, SL_CMD_EXIT},
+                 {SL_DISCONNECT, SL_CMD_STOP},
+                 {SL_ERROR, SL_CMD_STREAM},
+                 {SL_END_GAME, SL_CMD_END_GAME},
+                 {SL_FORGET, SL_CMD_FORGET}};
     enum { ON_CONFIRM, ON_CANCEL, BACK, TAP_CONFIRM, TAP_CANCEL, PATHS };
-    for (unsigned n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n)
+    for (unsigned n = 0; n < 2 * sizeof(cases) / sizeof(cases[0]); ++n)
         for (int path = 0; path < PATHS; ++path) {
             sl_ui_model m = model();
+            assert(!m.confirm_first); /* Cancel unless set otherwise */
+            m.confirm_first = n >= sizeof(cases) / sizeof(cases[0]);
+            const unsigned kind = n % (sizeof(cases) / sizeof(cases[0]));
             add(&m, 7, "HOST");
             m.intent.host = m.store.registry.hosts[0];
-            m.page = cases[n].page;
+            m.page = cases[kind].page;
             m.streaming = m.page == SL_DISCONNECT || m.page == SL_END_GAME;
             sl_ui_tick(&m, 1000);
             assert(m.layout.compact && m.layout.count == 2);
@@ -536,7 +756,7 @@ static void dialog_choices(void) {
                 *(c.action == SL_BACK ? &cancel : &confirm) = c;
             }
             assert(confirm.id && cancel.id);
-            assert(m.focus == (cases[n].cancel_first ? cancel.id : confirm.id));
+            assert(m.focus == (m.confirm_first ? confirm.id : cancel.id));
             sl_input_router r;
             sl_input_init(&r, &m, NULL, NULL, NULL);
             /* There and back, then to the wanted choice; the layout keeps it. */
@@ -557,13 +777,13 @@ static void dialog_choices(void) {
             }
             sl_command command;
             if (path == ON_CONFIRM || path == TAP_CONFIRM) {
-                assert(sl_ui_take_command(&m, &command) && command.type == cases[n].confirm);
+                assert(sl_ui_take_command(&m, &command) && command.type == cases[kind].confirm);
                 assert(!sl_ui_take_command(&m, &command));
                 if (m.page == SL_HOME)
                     assert(m.store.registry.count == 0 && command.host.client_id == 7);
             } else {
                 assert(m.store.registry.count == 1 && !m.closing);
-                if (cases[n].page == SL_ERROR)
+                if (cases[kind].page == SL_ERROR)
                     assert(sl_ui_take_command(&m, &command) && command.type == SL_CMD_CANCEL);
                 else
                     assert(m.leaving && !sl_ui_take_command(&m, &command));
@@ -606,6 +826,9 @@ static void open_steam_focus(void) {
     sl_ui_action(&m, SL_UP, 0);
     sl_ui_tick(&m, 1010);
     assert(m.focus == 30 && h->focus == 41 && has_label(&m, sl_tr(SL_T_OPEN_STEAM_KEY)));
+    for (int i = 0; i < m.layout.count; ++i) /* Home still names the direct key */
+        if (m.layout.controls[i].id == 30)
+            assert(!strncmp(m.layout.controls[i].label, "Y  ", 3));
     sl_ui_action(&m, SL_LEFT, 0);
     assert(m.focus == 30);
     sl_ui_action(&m, SL_DOWN, 0);
@@ -841,6 +1064,8 @@ static void actionable_settings(void) {
                                  SL_OPEN_APP_SETTINGS,
                                  SL_OPEN_GUIDE_KEY,
                                  SL_SET_GUIDE_KEY,
+                                 SL_OPEN_DIALOG_FOCUS,
+                                 SL_SET_DIALOG_FOCUS,
                                  SL_OPEN_QUALITY,
                                  SL_OPEN_RESOLUTION,
                                  SL_OPEN_BANDWIDTH,
@@ -1252,8 +1477,15 @@ static void network_test_flow(void) {
             view.recommendation = 1;
             view.mean_ms = 2.5f;
             sl_ui_network_test(&m, &view);
-            assert(m.page == SL_NETWORK_RESULT && m.focus == 103);
+            assert(m.page == SL_NETWORK_RESULT && m.focus == 9);
+            sl_ui_model confirm_first = m;
+            confirm_first.confirm_first = true;
+            confirm_first.focus = 0;
+            sl_ui_layout(&confirm_first);
+            assert(confirm_first.focus == 103);
             layout_check(&m);
+            sl_ui_action(&m, SL_UP, 0); /* from "keep" to "use recommended" */
+            assert(m.focus == 103);
             sl_ui_action(&m, accept ? SL_ACCEPT : SL_BACK, 0);
             assert(sl_ui_take_command(&m, &cmd) && cmd.type == SL_CMD_TEST_CONFIRM &&
                    cmd.generation == generation && cmd.accept_recommendation == (bool)accept);
@@ -1379,6 +1611,9 @@ int main(void) {
     session_end_events();
     wait_screen_cancel_shortcut();
     dialog_choices();
+    pointer_hover();
+    dialog_focus_setting();
+    help_page();
     no_key_symbols();
     open_steam_focus();
     actionable_settings();
@@ -1659,7 +1894,8 @@ int main(void) {
     assert(mkdtemp(dir));
     sl_auth_store s, t;
     assert(sl_auth_load(&s, dir) == 1);
-    assert(s.device_id && s.bitrate_kbps == 6000 && !s.unreliable_fec);
+    assert(s.device_id && s.bitrate_kbps == NSL_DEFAULT_BITRATE_KBPS &&
+           sl_bitrate_valid(s.bitrate_kbps) && !s.unreliable_fec);
     assert(sl_auth_load(&t, dir) == 0);
     assert(s.device_id == t.device_id && !memcmp(s.secret, t.secret, 32));
     s.quality = 2;

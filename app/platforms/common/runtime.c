@@ -81,7 +81,7 @@ struct sl_runtime {
     bool started, quit, request_pending, save_pending, snapshot_pending;
     bool service_unavailable; /* Owner-only callback context, not an auth wire result. */
     sl_language save_language;
-    bool save_update_check;
+    bool save_update_check, save_confirm_first;
     sl_guide_key save_guide_key;
     sl_resolution resolution, save_resolution;
     sl_stream_request_limits stream_limits; /* Frozen from ticket through negotiation. */
@@ -2717,7 +2717,7 @@ static void *worker_main(void *ctx) {
         bool save_pending, snapshot_pending;
         uint64_t snapshot_credentials = 0;
         sl_language save_language;
-        bool save_update_check;
+        bool save_update_check, save_confirm_first;
         sl_guide_key save_guide_key;
         sl_resolution save_resolution;
         pthread_mutex_lock(&r->lock);
@@ -2728,6 +2728,7 @@ static void *worker_main(void *ctx) {
         save_pending = r->save_pending;
         save_language = r->save_language;
         save_update_check = r->save_update_check;
+        save_confirm_first = r->save_confirm_first;
         save_guide_key = r->save_guide_key;
         save_resolution = r->save_resolution;
         snapshot_pending = r->snapshot_pending;
@@ -2797,9 +2798,11 @@ static void *worker_main(void *ctx) {
             bool profile_saved = sl_auth_save(&r->store, sl_system_data_dir());
             bool language_saved = sl_i18n_save(sl_system_data_dir(), save_language);
             bool update_saved = sl_update_config_save(sl_system_data_dir(), save_update_check);
+            bool dialogs_saved = sl_confirm_first_save(sl_system_data_dir(), save_confirm_first);
             bool video_saved = sl_video_settings_save(sl_system_data_dir(), save_resolution);
             bool special_saved = sl_special_settings_save(sl_system_data_dir(), save_guide_key);
-            if (!profile_saved || !language_saved || !update_saved || !video_saved || !special_saved)
+            if (!profile_saved || !language_saved || !update_saved || !video_saved || !special_saved ||
+                !dialogs_saved)
                 fail(r, sl_tr(SL_T_SAVE_SETTINGS_FAILED));
         }
         if (cmd.type) {
@@ -3086,6 +3089,7 @@ bool sl_runtime_submit(sl_runtime *r, const sl_command *cmd, const sl_auth_store
         r->save_pending = true;
         r->save_language = cmd->language;
         r->save_update_check = cmd->update_check;
+        r->save_confirm_first = cmd->confirm_first;
         r->save_guide_key = cmd->guide_key;
         r->save_resolution = cmd->resolution;
     } else {

@@ -544,6 +544,7 @@ static void lan_tick(sl_ui_model *ui, const stream_media_snapshot *s, const sl_r
         tap(SDLK_ESCAPE);
         enter(7, now);
     } else if (phase == 7 && ui->page == SL_EXIT) {
+        tap(SDLK_RIGHT); /* starts on Cancel */
         tap(SDLK_RETURN);
         enter(8, now);
     }
@@ -832,6 +833,7 @@ void __wrap_sl_ui_tick(sl_ui_model *ui, uint64_t now) {
         break;
     case 5:
         if (ui->page == SL_DISCONNECT) {
+            tap(SDLK_RIGHT); /* starts on Cancel */
             tap(SDLK_RETURN);
             enter(6, now);
         }
@@ -870,6 +872,7 @@ void __wrap_sl_ui_tick(sl_ui_model *ui, uint64_t now) {
     }
     case 7:
         if (ui->page == SL_EXIT) {
+            tap(SDLK_RIGHT);
             tap(SDLK_RETURN);
             enter(8, now);
         }

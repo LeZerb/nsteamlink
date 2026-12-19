@@ -18,6 +18,14 @@ void sl_media_adaptive_pacing(bool enabled) {
 #include "protobuf/remoteplay.pb-c.h"
 #include "session/frame_tracker.h"
 #include "ui_audio.h"
+/* Pause the host's game when a controller change opens the stream menu
+ * (webOS port, platforms/webos/pause.h); off elsewhere. */
+#ifndef NSL_PAUSE_ON_PAD_CHANGE
+#define NSL_PAUSE_ON_PAD_CHANGE 0
+#endif
+#if NSL_PAUSE_ON_PAD_CHANGE
+#include "pause.h"
+#endif
 
 #include <ctype.h>
 #include <math.h>
@@ -116,8 +124,7 @@ static void media_logf(const char *fmt, ...);
 /* Explicit full refresh admits a separate report even when the preceding
  * failed flush already advanced the diagnostic/local baseline. state_lock
  * serializes this with the regular 8ms flush and session replacement. */
-static bool capture_submit_locked(void *context, bool pressed) {
-    (void)context;
+static bool button_submit_locked(SDL_GameControllerButton button, bool pressed) {
     if (!hid_session || hid_controller_id < 0)
         return false;
     bool ready = IHS_HIDSDLInputReady(hid_session, hid_controller_id);
@@ -125,10 +132,14 @@ static bool capture_submit_locked(void *context, bool pressed) {
         return false;
     SDL_Event event = {.type = pressed ? SDL_CONTROLLERBUTTONDOWN : SDL_CONTROLLERBUTTONUP};
     event.cbutton.which = hid_controller_id;
-    event.cbutton.button = SDL_CONTROLLER_BUTTON_GUIDE;
+    event.cbutton.button = button;
     event.cbutton.state = pressed ? SDL_PRESSED : SDL_RELEASED;
-    IHS_HIDHandleSDLEvent(hid_session, &event); /* Always clear canonical Guide on release. */
-    bool submitted = ready && IHS_HIDRefreshSDLGameControllers(hid_session);
+    IHS_HIDHandleSDLEvent(hid_session, &event); /* Always clear the canonical button on release. */
+    return ready && IHS_HIDRefreshSDLGameControllers(hid_session);
+}
+static bool capture_submit_locked(void *context, bool pressed) {
+    (void)context;
+    bool submitted = button_submit_locked(SDL_CONTROLLER_BUTTON_GUIDE, pressed);
 #if NSL_DIAGNOSTICS
     if (submitted) {
         if (pressed)
@@ -139,6 +150,22 @@ static bool capture_submit_locked(void *context, bool pressed) {
 #endif
     return submitted;
 }
+#if NSL_PAUSE_ON_PAD_CHANGE
+static bool pause_submit_locked(nsl_pause_button button, bool pressed) {
+    return button_submit_locked(button == NSL_PAUSE_START ? SDL_CONTROLLER_BUTTON_START
+                                                          : SDL_CONTROLLER_BUTTON_GUIDE,
+                                pressed);
+}
+static void pause_tick_locked(void) {
+    if (!hid_session || !hid_session_enabled || atomic_load(&input_gate))
+        nsl_pause_cancel(pause_submit_locked); /* stream over, or the menu closed */
+    else
+        nsl_pause_tick(SDL_GetTicks64(),
+                       hid_controller_id >= 0 &&
+                           IHS_HIDSDLInputReady(hid_session, hid_controller_id),
+                       pause_submit_locked);
+}
+#endif
 static bool capture_ready_locked(void) {
     return !atomic_load(&capture_blocked) && atomic_load(&input_gate) &&
            hid_session_enabled && hid_session && hid_controller_id >= 0 &&
@@ -864,8 +891,19 @@ static void pump_sdl_events(void) {
         }
         if (event.type == SDL_QUIT)
             sdl_exit_requested = true;
+#if NSL_PAUSE_ON_PAD_CHANGE
+        bool streaming = atomic_load(&input_gate);
+#endif
         if (event_hook)
             event_hook(&event, hook_context);
+#if NSL_PAUSE_ON_PAD_CHANGE
+        /* The controller change has just opened the stream menu. */
+        if (event.type == SDL_CONTROLLERDEVICEREMOVED && streaming && !atomic_load(&input_gate)) {
+            pthread_mutex_lock(&state_lock);
+            nsl_pause_begin(SDL_GetTicks64());
+            pthread_mutex_unlock(&state_lock);
+        }
+#endif
     }
 #if NSL_DIAGNOSTICS
     uint64_t now = media_monotonic_us();
@@ -911,6 +949,9 @@ static void pump_sdl_events(void) {
             IHS_SessionHIDNotifyDeviceChange(hid_session);
         }
     }
+#if NSL_PAUSE_ON_PAD_CHANGE
+    pause_tick_locked();
+#endif
     sl_rumble_tick(hid_session != NULL);
     pthread_mutex_unlock(&state_lock);
     sl_media_capture_guide(capture_configured);
@@ -1111,6 +1152,9 @@ void stream_media_set_hid_session(IHS_Session *session, bool enabled) {
         neutral_locked();
     if (hid_session != session) {
         sl_guide_pulse_reset(&capture_pulse); /* Never replay against a replacement session. */
+#if NSL_PAUSE_ON_PAD_CHANGE
+        nsl_pause_cancel(NULL);
+#endif
         rumble_reset_pending = true;
     }
     hid_session = session;

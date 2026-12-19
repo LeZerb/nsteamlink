@@ -25,6 +25,7 @@ static sl_control_kind control_kind(sl_action action) {
     case SL_OPEN_HOST_SETTINGS:
     case SL_OPEN_APP_SETTINGS:
     case SL_OPEN_GUIDE_KEY:
+    case SL_OPEN_DIALOG_FOCUS:
     case SL_OPEN_ADD:
     case SL_OPEN_REMOTE_PAIR:
     case SL_OPEN_MANUAL:
@@ -42,6 +43,7 @@ static sl_control_kind control_kind(sl_action action) {
     case SL_SET_BANDWIDTH:
     case SL_SET_LANGUAGE:
     case SL_SET_GUIDE_KEY:
+    case SL_SET_DIALOG_FOCUS:
         return SL_CONTROL_RADIO;
     case SL_SKIP_UPDATE:
         return SL_CONTROL_CHECKBOX;
@@ -76,6 +78,42 @@ static void value_row(sl_layout *l, int n, const char *label, sl_action action, 
 static const char *unkeyed(sl_text_id id) {
     const char *s = sl_tr(id);
     return s[0] && s[1] == ' ' && s[2] == ' ' ? s + 3 : s;
+}
+/* What A / OK does on Home, for the footer: the function of the control under
+ * the pointer, else of the selected one. NULL: nothing. */
+static const char *home_function(const sl_ui_model *m, const sl_host *h, bool online) {
+    const sl_control *c = NULL;
+    int id = m->hover ? m->hover : m->focus;
+    for (int i = 0; i < m->layout.count; ++i)
+        if (m->layout.controls[i].id == id && !m->layout.controls[i].disabled)
+            c = &m->layout.controls[i];
+    const char *start = h && !h->paired ? unkeyed(SL_T_PAIR_CONNECT_KEY)
+                                        : unkeyed(SL_T_OPEN_STEAM_KEY);
+    /* Without games, or with a PC still to pair, A starts whatever is selected. */
+    if (!m->hover && h && (!h->paired || !sl_ui_game_count(m)))
+        return online ? start : NULL;
+    switch (c ? c->action : SL_NONE) {
+    case SL_RECENT:
+        return unkeyed(SL_T_PLAY_KEY);
+    case SL_START:
+        return start;
+    case SL_SELECT_HOST:
+        return sl_tr(c->arg == m->store.registry.count ? SL_T_ADD_A_PC : SL_T_SELECT_PC);
+    case SL_PREV_HOST:
+        return sl_tr(SL_T_PREVIOUS_PC);
+    case SL_NEXT_HOST:
+        return sl_tr(SL_T_NEXT_PC);
+    case SL_OPEN_MANUAL:
+        return sl_tr(SL_T_ENTER_ADDRESS);
+    case SL_OPEN_REMOTE_PAIR:
+        return sl_tr(SL_T_SHOW_PAIR_CODE);
+    case SL_OPEN_SETTINGS:
+    case SL_OPEN_HELP:
+    case SL_BACK:
+        return c->label[0] && c->label[1] == ' ' ? c->label + 3 : c->label;
+    default:
+        return NULL;
+    }
 }
 static void center(sl_layout *l, int y, int size, const char *s) {
     text(l, 64, y, size, s);
@@ -182,15 +220,10 @@ void sl_ui_layout(sl_ui_model *m) {
             }
         }
         button(l, 3, 1060, 632, 180, 64, sl_tr(SL_T_SETTINGS_KEY), SL_OPEN_SETTINGS, 0, false);
+        if (m->help)
+            button(l, 4, 900, 632, 150, 64, sl_tr(SL_T_HELP_KEY), SL_OPEN_HELP, 0, false);
         button(l, 5, 40, 632, 180, 64, sl_tr(adding && r->count ? SL_T_BACK_KEY : SL_T_EXIT_KEY),
                SL_BACK, 0, false);
-        if (adding)
-            text(l, 260, 648, 24, sl_tr(SL_T_CONFIRM_KEY));
-        else if (online)
-            text(l, 260, 648, 24,
-                 !h->paired ? sl_tr(SL_T_PAIR_CONNECT_KEY)
-                 : games && m->focus != 30 ? sl_tr(SL_T_PLAY_KEY)
-                            : sl_tr(SL_T_OPEN_STEAM_KEY));
     } else if (m->page == SL_STREAM) {
         /* Full video, no persistent local touch target. */
     } else if (connecting) {
@@ -333,6 +366,18 @@ void sl_ui_layout(sl_ui_model *m) {
                 value_row(l, 3, sl_tr(SL_T_GUIDE_KEY), SL_OPEN_GUIDE_KEY,
                           sl_tr(m->guide_key == SL_GUIDE_KEY_CAPTURE ? SL_T_GUIDE_KEY_CAPTURE
                                                                    : SL_T_GUIDE_KEY_OFF));
+            /* Below the last entry this platform has. */
+            value_row(l, NSL_GUIDE_KEY_OPTION ? 4 : NSL_SHORTCUT_OPTION ? 3 : NSL_UPDATE_OPTION ? 2 : 1,
+                      sl_tr(SL_T_DIALOG_FOCUS), SL_OPEN_DIALOG_FOCUS,
+                      m->confirm_first ? sl_tr(SL_T_CONFIRM) : unkeyed(SL_T_CANCEL_KEY));
+            break;
+        case SL_HELP: /* the content is drawn by ui_renderer.c (draw_help) */
+            strcpy(l->title, sl_tr(SL_T_HELP_TITLE));
+            break;
+        case SL_DIALOG_FOCUS:
+            strcpy(l->title, sl_tr(SL_T_DIALOG_FOCUS));
+            row(l, 0, unkeyed(SL_T_CANCEL_KEY), SL_SET_DIALOG_FOCUS, 0);
+            row(l, 1, sl_tr(SL_T_CONFIRM), SL_SET_DIALOG_FOCUS, 1);
             break;
         case SL_GUIDE_KEY:
             strcpy(l->title, sl_tr(SL_T_GUIDE_KEY));
@@ -466,6 +511,7 @@ void sl_ui_layout(sl_ui_model *m) {
         l->drawer = m->page == SL_MENU || m->page == SL_SETTINGS || m->page == SL_AV_SETTINGS ||
                     m->page == SL_NETWORK_SETTINGS || m->page == SL_HOST_SETTINGS ||
                     m->page == SL_APP_SETTINGS || m->page == SL_GUIDE_KEY ||
+                    m->page == SL_DIALOG_FOCUS ||
                     m->page == SL_QUALITY ||
                     m->page == SL_RESOLUTION || m->page == SL_BANDWIDTH || m->page == SL_LANGUAGE;
         l->compact = m->page == SL_END_GAME || m->page == SL_DISCONNECT || m->page == SL_FORGET ||
@@ -593,6 +639,18 @@ void sl_ui_layout(sl_ui_model *m) {
                     l->controls[i].w = m->page == SL_NETWORK_RESULT ? l->panel_w - 80 : 180;
                 }
         }
+        if (m->page == SL_HELP) {
+            l->panel_x = 64;
+            l->panel_y = 24;
+            l->panel_w = 1152;
+            l->panel_h = 672;
+            sl_control *close = &l->controls[0];
+            close->x = 496;
+            close->y = 612;
+            close->w = 288;
+            close->h = 64;
+            strcpy(close->label, sl_tr(SL_T_TEST_CLOSE));
+        }
         l->opacity = sl_ui_overlay_opacity(m);
         l->offset_x = l->drawer ? (int)(536 * (1.f - l->opacity)) : 0;
         l->offset_y = l->drawer ? 0 : (int)(20 * (1.f - l->opacity));
@@ -634,6 +692,12 @@ void sl_ui_layout(sl_ui_model *m) {
             if (l->controls[i].action == SL_RECENT)
                 l->controls[i].x =
                     SL_GAMES_LEFT + l->controls[i].arg * SL_CARD_STEP - (int)m->games_scroll;
+        const char *function = home_function(m, h, sl_host_online(h, m->now));
+        if (function) {
+            char label[168];
+            snprintf(label, sizeof(label), "A  %s", function);
+            text(l, 260, 648, 24, label);
+        }
         return;
     }
     bool found = false;
@@ -647,8 +711,11 @@ void sl_ui_layout(sl_ui_model *m) {
                 m->focus = l->controls[i].id;
                 break;
             }
-        if (m->page == SL_END_GAME || m->page == SL_FORGET)
-            m->focus = 9; /* a stray A must not end a game or remove a PC */
+        /* Unless set otherwise, questions start on Cancel: a stray A must not
+         * end, remove or change anything. */
+        for (int i = 0; i < l->count && !m->confirm_first; ++i)
+            if (l->controls[i].id == 9 && (l->compact || m->page == SL_NETWORK_RESULT))
+                m->focus = 9;
     }
     if (m->page == SL_SHORTCUT) {
         m->focus = 0;

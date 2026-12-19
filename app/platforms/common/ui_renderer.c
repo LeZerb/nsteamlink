@@ -68,7 +68,7 @@ static sl_gfx_color bg = {18, 20, 25, 255}, panel = {32, 35, 42, 255},
                     accent = {114, 199, 242, 255}, fg = {239, 242, 246, 255},
                     muted = {162, 170, 184, 255}, green = {154, 218, 104, 255},
                     amber = {241, 190, 104, 255}, violet = {179, 158, 238, 255},
-                    coral = {239, 130, 130, 255};
+                    coral = {239, 130, 130, 255}, hover = {58, 65, 79, 255};
 /* ---- Anti-aliased shapes above 720p ---------------------------------------
  * Upstream draws rounded rects row by row and icons from 1px lines: right at
  * 720p, stair-stepped once the UI is rasterised larger (scale > 1, see
@@ -952,6 +952,12 @@ static void badge(sl_ui_renderer *r, const char *key, int x, int y, sl_gfx_color
 __attribute__((weak)) sl_glyph_style sl_platform_glyph_style(void) {
     return SL_GLYPHS_LETTERS;
 }
+__attribute__((weak)) sl_pad_family sl_platform_pad_family(void) {
+    return SL_PAD_UNKNOWN;
+}
+__attribute__((weak)) void sl_platform_streaming(bool streaming) {
+    (void)streaming;
+}
 /* Default: text rasterised at layout size (720p), scaled by the backend. */
 __attribute__((weak)) float sl_platform_ui_scale(void) {
     return 1.f;
@@ -1156,6 +1162,29 @@ static void ps_pill_button(sl_ui_renderer *r, const char *label, int x, int y, s
         draw_small_text(r, t, x + (width - t->w) / 2, y + (10 - t->h) / 2, c);
     }
 }
+/* The two buttons of one make that open the stream menu when held together,
+ * "[View] + [Menu]", at x/y with the text's top at text_y. Returns the width;
+ * only measures when `draw` is false. */
+static int menu_combo(sl_ui_renderer *r, sl_pad_family pad, int x, int y, int text_y,
+                      sl_gfx_color ink, bool draw) {
+    const bool ps = pad == SL_PAD_PLAYSTATION;
+    int first = ps ? ps_pill_width(r, "SHARE") : 34, second = ps ? ps_pill_width(r, "OPTIONS") : 34;
+    int plus = text_width(r, "+", 26), x2 = x + first + 8 + plus + 8;
+    if (draw) {
+        if (ps) {
+            ps_pill_button(r, "SHARE", x, y, ink);
+            ps_pill_button(r, "OPTIONS", x2, y, ink);
+        } else if (pad == SL_PAD_NINTENDO) {
+            badge(r, "−", x, y, ink);
+            badge(r, "+", x2, y, ink);
+        } else {
+            menu_button_badge(r, false, x, y, ink);
+            menu_button_badge(r, true, x2, y, ink);
+        }
+        draw_text(r, "+", x + first + 8, text_y, plus + 2, 70, 26, ink);
+    }
+    return x2 + second - x;
+}
 /* Middle of the capital letters of a text drawn by draw_text at `text_y`:
  * symbols smaller than the badge are centred on it rather than on the text's
  * ink, which descenders (g, p) pull down. */
@@ -1163,37 +1192,12 @@ static float cap_middle(sl_ui_renderer *r, int size, int text_y) {
     glyph *g = get_glyph(r, 'H', size);
     return g ? text_y + size + g->top + g->h / 2.f : text_y + size * .6f;
 }
-/* On-screen button prompt. `key` is the lettered symbol ("A"/"B"/"X"/"Y", or
- * "−"/"+"); per the active device it draws the remote or controller glyph in a
- * 34px badge at (x, y). Falls back to the plain letter for anything else.
- * `text_mid`: cap_middle() of the text next to the badge, or 0; the remote's
- * colour keys (smaller than the badge) are centred on it. */
-static void button_badge(sl_ui_renderer *r, const char *key, int x, int y, sl_gfx_color ink,
+/* A key of the TV remote in a 34px badge at (x, y): 'A' OK, 'B' Back, and the
+ * colour keys 'X' Blue, 'Y' Red, 'G' Green, 'M' Yellow (named after what they do
+ * on the home screen; in a stream they are the menu key, X, Y and Steam). OK and
+ * Back take the lettered badge's colours (dark on a highlighted button). */
+static void remote_badge(sl_ui_renderer *r, char k, int x, int y, sl_gfx_color ink,
                          float text_mid) {
-    sl_glyph_style style = sl_platform_glyph_style();
-    char k = key[0];
-    bool face = k == 'A' || k == 'B' || k == 'X' || k == 'Y';
-    if (style == SL_GLYPHS_LETTERS || !face) {
-        badge(r, key, x, y, ink);
-        return;
-    }
-    int cx = x + 17, cy = y + 17;
-    if (style == SL_GLYPHS_CONTROLLER) {
-        char ps = k == 'A' ? 'x' : k == 'B' ? 'o' : k == 'X' ? 's' : 't';
-        /* PlayStation colours, slightly desaturated */
-        sl_gfx_color ghost = ps == 'x' ? (sl_gfx_color){125, 160, 220, 230}
-                  : ps == 'o' ? (sl_gfx_color){225, 105, 110, 230}
-                  : ps == 's' ? (sl_gfx_color){215, 135, 195, 230}
-                              : (sl_gfx_color){100, 195, 165, 230};
-        sl_gfx_color brand = k == 'A' ? green : k == 'B' ? coral : k == 'X' ? accent : amber;
-        rounded(r->renderer, (sl_gfx_rect){x, y, 34, 34}, 17, brand);
-        draw_text(r, key, x + (34 - text_width(r, key, 24)) / 2, centered_y(r, key, 24, y, 34, 34),
-                  34, 44, 24, bg);
-        ps_shape(r->renderer, ps, cx + 12, cy + 11, 9, ghost); /* in front, lower-right */
-        return;
-    }
-    /* SL_GLYPHS_REMOTE: OK, Back, and the blue/red colour keys. OK and Back
-     * take the lettered badge's colours (dark on a highlighted button). */
     sl_gfx_color dark = ink.r < 80 ? fg : bg;
     dark.a = ink.a;
     if (k == 'A') {
@@ -1213,11 +1217,156 @@ static void button_badge(sl_ui_renderer *r, const char *key, int x, int y, sl_gf
         sl_gfx_clip(r->renderer, NULL);
     } else if (k == 'B') {
         rounded(r->renderer, (sl_gfx_rect){x, y, 34, 34}, 17, ink);
-        back_remote_glyph(r->renderer, cx, cy, dark);
+        back_remote_glyph(r->renderer, x + 17, y + 17, dark);
     } else {
         int top = text_mid > 0 ? (int)lroundf(text_mid - 12) : y + 5;
         rounded(r->renderer, (sl_gfx_rect){x + 5, top, 24, 24}, 7,
-                k == 'X' ? accent /* Blue key */ : coral /* Red key */);
+                k == 'X'   ? accent
+                : k == 'G' ? green
+                : k == 'M' ? amber
+                           : coral);
+    }
+}
+/* A controller's A, B, X or Y in a 34px badge at (x, y): the Xbox button with the
+ * PlayStation shape at its lower right. */
+static void pad_badge(sl_ui_renderer *r, char k, int x, int y) {
+    const char name[2] = {k, 0};
+    char ps = k == 'A' ? 'x' : k == 'B' ? 'o' : k == 'X' ? 's' : 't';
+    /* PlayStation colours, slightly desaturated */
+    sl_gfx_color ghost = ps == 'x' ? (sl_gfx_color){125, 160, 220, 230}
+              : ps == 'o' ? (sl_gfx_color){225, 105, 110, 230}
+              : ps == 's' ? (sl_gfx_color){215, 135, 195, 230}
+                          : (sl_gfx_color){100, 195, 165, 230};
+    sl_gfx_color brand = k == 'A' ? green : k == 'B' ? coral : k == 'X' ? accent : amber;
+    rounded(r->renderer, (sl_gfx_rect){x, y, 34, 34}, 17, brand);
+    draw_text(r, name, x + (34 - text_width(r, name, 24)) / 2, centered_y(r, name, 24, y, 34, 34),
+              34, 44, 24, bg);
+    ps_shape(r->renderer, ps, x + 29, y + 28, 9, ghost); /* in front, lower-right */
+}
+/* On-screen button prompt. `key` is the lettered symbol ("A"/"B"/"X"/"Y", or
+ * "−"/"+"); per the active device it draws the remote or controller glyph in a
+ * 34px badge at (x, y). Falls back to the plain letter for anything else.
+ * `text_mid`: cap_middle() of the text next to the badge, or 0; the remote's
+ * colour keys (smaller than the badge) are centred on it. */
+static void button_badge(sl_ui_renderer *r, const char *key, int x, int y, sl_gfx_color ink,
+                         float text_mid) {
+    sl_glyph_style style = sl_platform_glyph_style();
+    char k = key[0];
+    bool face = k == 'A' || k == 'B' || k == 'X' || k == 'Y';
+    if (k == 'M') { /* only the remote has this key, and it is always there */
+        remote_badge(r, k, x, y, ink, text_mid);
+        return;
+    }
+    if (style == SL_GLYPHS_LETTERS || !face) {
+        badge(r, key, x, y, ink);
+        return;
+    }
+    if (style == SL_GLYPHS_CONTROLLER) {
+        pad_badge(r, k, x, y);
+        return;
+    }
+    remote_badge(r, k, x, y, ink, text_mid);
+}
+/* Text of the Help page at size 24, "\n" starting a new line; "{A}", "{B}", "{X}"
+ * and "{Y}" are drawn as the controller's buttons. Returns the number of lines. */
+static int help_text(sl_ui_renderer *r, const char *text, int left, int y, int width) {
+    int lines = 1, x = left;
+    while (*text) {
+        if (*text == '\n') {
+            ++lines;
+            ++text;
+            x = left;
+            y += 34;
+        } else if (*text == '{' && text[1] && text[2] == '}') {
+            pad_badge(r, text[1], x, y + 2);
+            x += 40;
+            text += 3;
+        } else {
+            char part[160];
+            int n = (int)strcspn(text, "\n{");
+            snprintf(part, sizeof(part), "%.*s", n ? n : 1, text);
+            draw_text(r, part, x, centered_y(r, "Hg", 24, y, 38, width), left + width - x, 44, 24,
+                      fg);
+            x += text_width(r, part, 24);
+            text += n ? n : 1;
+        }
+    }
+    return lines;
+}
+/* The Help page: what the remote, its pointer, the touchpad and a controller do
+ * in a stream, in two columns. `keys`: remote_badge() letters, '-'/'+' the
+ * P-/P+ keys, '*' the menu buttons of every make, NULL a heading, "" none.
+ * `indent`, set on a heading: where the texts below it start. */
+static void draw_help(sl_ui_renderer *r, const sl_layout *l) {
+    static const struct {
+        const char *keys;
+        sl_text_id text;
+        int indent;
+    } columns[2][10] = {{{NULL, SL_T_HELP_REMOTE, 116},
+                         {"AB", SL_T_HELP_AB, 0},
+                         {"YG", SL_T_HELP_XY, 0},
+                         {"-+", SL_T_HELP_SHOULDERS, 0},
+                         {"M", SL_T_HELP_STEAM, 0},
+                         {"X", SL_T_HELP_MENU, 0},
+                         {NULL, SL_T_HELP_POINTER, 48},
+                         {"", SL_T_HELP_MOVE, 0},
+                         {"A", SL_T_HELP_CLICK, 0},
+                         {"", SL_T_HELP_WHEEL, 0}},
+                        {{NULL, SL_T_HELP_TOUCHPAD, 28},
+                         {"", SL_T_HELP_SLIDE, 0},
+                         {"", SL_T_HELP_TAP, 0},
+                         {"", SL_T_HELP_TAP_TWO, 0},
+                         {NULL, SL_T_HELP_CONTROLLER, 28},
+                         {"*", SL_T_HELP_HOLD, 0},
+                         {"", SL_T_HELP_PAUSE, 0}}};
+    for (int col = 0; col < 2; ++col) {
+        const int left = l->panel_x + 40 + col * 552, width = 520;
+        int y = l->panel_y + 104, indent = 0;
+        for (int i = 0; i < 10 && (!i || columns[col][i].text); ++i) {
+            const char *keys = columns[col][i].keys, *label = sl_tr(columns[col][i].text);
+            if (!keys) {
+                if (i)
+                    y += 14;
+                draw_text(r, label, left, centered_y(r, "Hg", 26, y, 36, width), width, 44, 26,
+                          accent);
+                rect(r->renderer, (sl_gfx_rect){left, y + 37, width - 24, 1},
+                     (sl_gfx_color){59, 63, 73, 255});
+                y += 42;
+                indent = columns[col][i].indent;
+                continue;
+            }
+            int x = left;
+            if (*keys == '*') {
+                int text_y = centered_y(r, "Hg", 26, y + 2, 34, 40);
+                for (int p = SL_PAD_XBOX; p <= SL_PAD_NINTENDO; ++p) { /* as in the hint */
+                    if (p > SL_PAD_XBOX) {
+                        int bar_w = text_width(r, "|", 26);
+                        draw_text(r, "|", x + 14, text_y, bar_w + 2, 70, 26, muted);
+                        x += bar_w + 28;
+                    }
+                    x += menu_combo(r, (sl_pad_family)p, x, y + 2, text_y, muted, true);
+                }
+                y += 40;
+                x = left;
+            }
+            for (const char *k = keys; *k && *k != '*'; ++k) {
+                if (*k == '-' || *k == '+') {
+                    const char *name = *k == '-' ? "P\xe2\x88\x92" : "P+";
+                    int w = text_width(r, name, 24);
+                    rounded(r->renderer, (sl_gfx_rect){x, y + 3, 46, 32}, 9, muted);
+                    draw_text(r, name, x + (46 - w) / 2, centered_y(r, name, 24, y + 3, 32, w + 2),
+                              w + 2, 44, 24, bg);
+                    x += 52;
+                } else {
+                    remote_badge(r, *k, x, y + 2, muted, 0);
+                    x += 40;
+                }
+            }
+            if (!*keys || *keys == '*')
+                rounded(r->renderer,
+                        (sl_gfx_rect){left + (indent > 28 ? 14 : 6), y + 16, 6, 6}, 3, muted);
+            y += help_text(r, label, left + indent, y, width - indent) > 1 ? 70 : 38;
+        }
     }
 }
 static void chevron(sl_gfx *r, int x, int y, sl_gfx_color c) {
@@ -1244,6 +1393,7 @@ static sl_gfx_color action_color(sl_action a) {
     case SL_SET_RESOLUTION:
     case SL_OPEN_GUIDE_KEY:
     case SL_SET_GUIDE_KEY:
+    case SL_OPEN_DIALOG_FOCUS:
         return violet;
     case SL_OPEN_MANUAL:
         return amber;
@@ -1281,6 +1431,7 @@ static int action_icon_id(sl_action a) {
         return ICON_GLOBE;
     case SL_OPEN_SETTINGS:
     case SL_OPEN_APP_SETTINGS:
+    case SL_OPEN_DIALOG_FOCUS:
         return ICON_SLIDERS;
     case SL_OPEN_BANDWIDTH:
         return ICON_GAUGE;
@@ -1659,6 +1810,8 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
         float travel = phase < .5f ? phase * 2 : 2 - phase * 2;
         rounded(r->renderer, (sl_gfx_rect){532 + (int)(156 * travel), bar_y, 60, 3}, 1, accent);
     }
+    if (m->page == SL_HELP)
+        draw_help(r, l);
     for (int i = 0; i < l->label_count; ++i) {
         const sl_label *t = &l->labels[i];
         int x = t->x, width = l->dialog ? l->panel_x + l->panel_w - 40 - x : 1216 - x;
@@ -1719,10 +1872,14 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
         bool footer = c->label[0] && c->label[1] == ' ' && c->label[2] == ' ';
         bool shoulder = c->action == SL_PREV_HOST || c->action == SL_NEXT_HOST;
         bool focused = focused_scene && c->id == m->focus && !c->disabled;
+        /* Under the pointer, but not a choice of the directions (sl_ui_hover). */
+        bool hovered = focused_scene && c->id == m->hover && !focused && !c->disabled;
         bool back_button = c->id == 9; /* a dialog's Back/Cancel/Close */
         bool menu_row = l->drawer && !footer && !back_button;
         if (c->kind == SL_CONTROL_CHECKBOX) {
             int cx = box.x, cy = box.y + (box.h - 26) / 2;
+            if (hovered)
+                rounded(r->renderer, (sl_gfx_rect){box.x - 12, box.y, box.w + 24, box.h}, 9, hover);
             rounded(r->renderer, (sl_gfx_rect){cx, cy, 26, 26}, 4,
                     m->skip_update ? accent : muted);
             if (m->skip_update) {
@@ -1754,12 +1911,14 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
             if (name_width > box.w - 60)
                 name_width = box.w - 60;
             int name_x = box.x + (box.w - name_width) / 2;
+            if (hovered)
+                rounded(r->renderer, box, 9, hover);
             if (host)
                 rounded(r->renderer, (sl_gfx_rect){name_x - 24, box.y + (box.h - 12) / 2, 12, 12},
                         6, status);
-            if (c->primary)
+            if (c->primary || hovered)
                 rounded(r->renderer, (sl_gfx_rect){box.x + 28, box.y + box.h - 4, box.w - 56, 4}, 2,
-                        ink);
+                        c->primary ? ink : muted);
             sl_gfx_clip(r->renderer, &box);
             draw_text(r, name, name_x, centered_y(r, name, 30, box.y, box.h, name_width),
                       name_width + 2, box.h, 30, ink);
@@ -1772,8 +1931,12 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
                  .paired)
             role = amber;
         bool plain =
-            tab || (footer && !c->primary) || shoulder;
+            tab || (footer && !c->primary) || shoulder || (c->action == SL_START && !c->primary);
         sl_gfx_color ink = focused || (c->primary && !tab) ? bg : fg;
+        /* Dialogs have no moving outline: ring a chosen coloured button. */
+        if (c->primary && (hovered || (focused && l->dialog && !sl_ui_fixed_keys(m->page))) &&
+            !l->compact)
+            rounded(r->renderer, (sl_gfx_rect){box.x - 4, box.y - 4, box.w + 8, box.h + 8}, 12, fg);
         if (l->compact) {
             ink = focused ? bg : fg;
             rounded(r->renderer, box, 9, focused ? fg : (sl_gfx_color){43, 47, 57, 255});
@@ -1792,6 +1955,7 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
                 if (c->arg == (c->action == SL_SET_RESOLUTION  ? (int)m->resolution
                                : c->action == SL_SET_LANGUAGE  ? (int)sl_i18n_language()
                                : c->action == SL_SET_GUIDE_KEY ? (int)m->guide_key
+                               : c->action == SL_SET_DIALOG_FOCUS ? (int)m->confirm_first
                                : c->action == SL_SET_BANDWIDTH ? (int)m->store.bitrate_kbps
                                                                : (int)m->store.quality))
                     rounded(r->renderer, (sl_gfx_rect){x + 6, y + 6, 14, 14}, 7,
@@ -1802,17 +1966,18 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
                 rounded(r->renderer, (sl_gfx_rect){box.x + 14, tile_y, 44, 44}, 10, tile);
                 action_icon(r->renderer, c->action, box.x + 21, tile_y + 7, role);
             }
-        } else if (!plain || focused) {
+        } else if (!plain || focused || hovered) {
             sl_gfx_color fill = focused              ? fg
+                                : hovered            ? hover
                                 : c->primary && !tab ? role
                                                      : (sl_gfx_color){43, 47, 57, 255};
             if (c->primary && !tab)
-                fill = focused ? mix(role, fg, .18f) : role;
+                fill = focused || hovered ? mix(role, fg, .18f) : role;
             if (disabled_submenu)
                 fill = (sl_gfx_color){26, 28, 34, 255};
             rounded(r->renderer, box, c->action == SL_RECENT ? 14 : 9, fill);
         }
-        int size = footer || c->action == SL_START || (back_button && !l->compact) ? 26 : 30;
+        int size = footer || (back_button && !l->compact) ? 26 : 30;
         const char *label = footer ? c->label + 3 : c->label;
         if (shoulder && sl_platform_glyph_style() == SL_GLYPHS_REMOTE) {
             label = c->action == SL_PREV_HOST ? "P\xe2\x88\x92" : "P+"; /* P-/P+ keys */
@@ -1842,7 +2007,7 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
         } else if (shoulder) {
             width = c->w - 8;
             rounded(r->renderer, (sl_gfx_rect){box.x + 8, box.y + (box.h - 32) / 2, box.w - 16, 32},
-                    9, muted);
+                    9, hovered ? fg : muted);
             ink = bg;
             x = c->x + (c->w - measured) / 2;
         } else if (centered && !tab && measured < width) {
@@ -1930,21 +2095,23 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
         uint64_t elapsed = m->now - m->stream_started_at;
         if (elapsed < 4200) {
             Uint8 alpha = elapsed < 2800 ? 255 : (Uint8)((4200 - elapsed) * 255 / 1400);
-            /* Lettered: "Hold [-] [+] to open menu". Remote: "Press [yellow]
-             * to open menu". Controller: "Hold [View] [Menu] to open menu". */
-            sl_glyph_style style = sl_platform_glyph_style();
-            const char *before = sl_tr(style == SL_GLYPHS_REMOTE ? SL_T_PRESS : SL_T_HOLD_TOGETHER),
-                       *after = sl_tr(SL_T_OPEN_MENU);
+            /* Lettered: "Hold [-] [+] to open menu". Otherwise the controller's
+             * buttons and the remote's key, which is always there: "Hold [View]
+             * + [Menu] | Press [blue] to open menu"; all makes when the
+             * controller's is not known. */
+            bool letters = sl_platform_glyph_style() == SL_GLYPHS_LETTERS;
+            sl_pad_family pad = sl_platform_pad_family();
+            int first_pad = pad == SL_PAD_UNKNOWN ? SL_PAD_XBOX : pad;
+            int last_pad = pad == SL_PAD_UNKNOWN ? SL_PAD_NINTENDO : pad;
+            const char *before = sl_tr(SL_T_HOLD_TOGETHER), *after = sl_tr(SL_T_OPEN_MENU);
+            const char *press = sl_tr(SL_T_PRESS), *bar = "|";
             int before_w = text_width(r, before, 26), after_w = text_width(r, after, 26);
-            /* Controller: [View] + [Menu] | [SHARE] + [OPT], Xbox and PlayStation */
-            const char *plus = "+", *bar = "|";
-            int plus_w = text_width(r, plus, 26), bar_w = text_width(r, bar, 26);
-            int share_w = ps_pill_width(r, "SHARE"), opt_w = ps_pill_width(r, "OPTIONS");
-            int controller_w = 34 + 8 + plus_w + 8 + 34 + 14 + bar_w + 14 + share_w + 8 + plus_w + 8 +
-                               opt_w;
-            int symbols = style == SL_GLYPHS_LETTERS ? 96
-                          : style == SL_GLYPHS_REMOTE ? 34
-                                                       : controller_w;
+            int press_w = text_width(r, press, 26), bar_w = text_width(r, bar, 26);
+            sl_gfx_color blue = accent;
+            blue.a = alpha;
+            int symbols = letters ? 96 : press_w + 8 + 34;
+            for (int p = first_pad; !letters && p <= last_pad; ++p)
+                symbols += menu_combo(r, (sl_pad_family)p, 0, 0, 0, blue, false) + 14 + bar_w + 14;
             /* One baseline for both words (centring each on its own ink put
              * "Hold" lower than "to open menu", which has a descender). */
             char both[256];
@@ -1959,32 +2126,23 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
             int x = left + 24;
             draw_text(r, before, x, text_y, before_w + 2, 70, 26, ink);
             x += before_w + 16;
-            if (style == SL_GLYPHS_LETTERS) {
+            if (letters) {
                 badge(r, "−", x, 607, ink);
                 badge(r, "+", x + 46, 607, ink);
-            } else if (style == SL_GLYPHS_REMOTE) {
-                sl_gfx_color yellow = amber;
-                yellow.a = alpha;
-                rounded(r->renderer,
-                        (sl_gfx_rect){x + 5, (int)lroundf(cap_middle(r, 26, text_y) - 12), 24, 24},
-                        7, yellow); /* Yellow key, centred on the text */
             } else {
                 int cx = x;
                 sl_gfx_color dim = muted;
                 dim.a = alpha;
-                menu_button_badge(r, false, cx, 607, ink); /* Xbox View */
-                cx += 34 + 8;
-                draw_text(r, plus, cx, text_y, plus_w + 2, 70, 26, ink);
-                cx += plus_w + 8;
-                menu_button_badge(r, true, cx, 607, ink); /* Xbox Menu */
-                cx += 34 + 14;
-                draw_text(r, bar, cx, text_y, bar_w + 2, 70, 26, dim);
-                cx += bar_w + 14;
-                ps_pill_button(r, "SHARE", cx, 607, ink); /* PlayStation Share */
-                cx += share_w + 8;
-                draw_text(r, plus, cx, text_y, plus_w + 2, 70, 26, ink);
-                cx += plus_w + 8;
-                ps_pill_button(r, "OPTIONS", cx, 607, ink); /* PlayStation Options */
+                for (int p = first_pad; p <= last_pad; ++p) {
+                    cx += menu_combo(r, (sl_pad_family)p, cx, 607, text_y, ink, true) + 14;
+                    draw_text(r, bar, cx, text_y, bar_w + 2, 70, 26, dim);
+                    cx += bar_w + 14;
+                }
+                draw_text(r, press, cx, text_y, press_w + 2, 70, 26, ink);
+                cx += press_w + 8;
+                rounded(r->renderer,
+                        (sl_gfx_rect){cx + 5, (int)lroundf(cap_middle(r, 26, text_y) - 12), 24, 24},
+                        7, blue); /* the remote's Blue key, centred on the text */
             }
             x += symbols + 16;
             draw_text(r, after, x, text_y, after_w + 2, 70, 26, ink);

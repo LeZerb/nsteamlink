@@ -98,7 +98,7 @@ int sl_auth_load(sl_auth_store *s, const char *dir) {
     memset(s, 0, sizeof(*s));
     sl_host_registry_init(&s->registry);
     s->sound = true;
-    s->bitrate_kbps = 6000;
+    s->bitrate_kbps = NSL_DEFAULT_BITRATE_KBPS;
     char path[512];
     snprintf(path, sizeof(path), "%s/profile.bin", dir);
     FILE *f = fopen(path, "rb");

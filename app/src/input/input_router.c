@@ -65,6 +65,21 @@ void sl_input_sync(sl_input_router *r) {
         r->debug_used = false;
     }
 }
+/* Pointer movement without a pressed button (a finger always has one). */
+static void hover(sl_input_router *r, const sl_input_event *e, uint64_t now) {
+    /* A pointer that only trembles must not take the selection back from the
+     * keys. */
+    if (r->hover_off && fabsf(e->x - r->hover_x) * 1280 < 8 && fabsf(e->y - r->hover_y) * 720 < 8)
+        return;
+    r->hover_off = false;
+    r->hover_x = e->x;
+    r->hover_y = e->y;
+    sl_ui_hover(r->ui, (int)(e->x * 1280), (int)(e->y * 720), now);
+}
+static void unhover(sl_input_router *r) {
+    r->hover_off = true;
+    sl_ui_unhover(r->ui);
+}
 static sl_action key_action(int k) {
     switch (k) {
     case SL_KEY_A:
@@ -161,8 +176,11 @@ void sl_input_event_handle(sl_input_router *r, const sl_input_event *e, uint64_t
                 r->touches[slot].control = 0;
             }
         }
-        if (slot < 0)
+        if (slot < 0) {
+            if (e->type == SL_TOUCH_MOVE && !r->remote)
+                hover(r, e, now);
             return;
+        }
         if (r->touches[slot].carousel && e->type != SL_TOUCH_DOWN) {
             float dx = (r->touches[slot].start_x - e->x) * 1280;
             float dy = (r->touches[slot].start_y - e->y) * 720;
@@ -231,8 +249,10 @@ void sl_input_event_handle(sl_input_router *r, const sl_input_event *e, uint64_t
             if (a != r->repeat) {
                 r->repeat = a;
                 r->repeat_at = now + 300;
-                if (a)
+                if (a) {
+                    unhover(r);
                     sl_ui_action(r->ui, a, 0);
+                }
             }
         }
         return;
@@ -253,6 +273,8 @@ void sl_input_event_handle(sl_input_router *r, const sl_input_event *e, uint64_t
     if (was == (e->value != 0))
         return;
     if (!r->remote) {
+        if (e->value)
+            unhover(r);
         if (NSL_DIAGNOSTICS && e->code == SL_KEY_X && r->ui->page == SL_MENU) {
             if (e->value) {
                 r->debug_at = now;

@@ -63,7 +63,11 @@ target_sources(nsl_gfx PRIVATE "${CMAKE_SOURCE_DIR}/app/platforms/webos/pointer.
 target_include_directories(nsl_gfx PRIVATE "${CMAKE_SOURCE_DIR}/app/platforms/webos")
 # Controller touchpad without hidraw (touchpad_evdev.h), used by events.c.
 target_sources(nsl_platform PRIVATE "${CMAKE_SOURCE_DIR}/app/platforms/webos/touchpad_evdev.c")
-# Host tests of the pointer, touchpad and remote/controller logic (native builds with -DNSL_PLATFORM_OVERRIDE=webos).
+# Start and the Steam button when a controller change opens the stream menu
+# (pause.h), sent by media.c.
+target_sources(nsl_platform PRIVATE "${CMAKE_SOURCE_DIR}/app/platforms/webos/pause.c")
+target_compile_definitions(nsl_platform PRIVATE NSL_PAUSE_ON_PAD_CHANGE=1)
+# Host tests of the pointer, touchpad, pause and remote/controller logic (native builds with -DNSL_PLATFORM_OVERRIDE=webos).
 if(NOT CMAKE_CROSSCOMPILING)
     add_executable(webos_pointer_test
         "${CMAKE_SOURCE_DIR}/app/platforms/webos/tests/pointer_test.c"
@@ -81,6 +85,11 @@ if(NOT CMAKE_CROSSCOMPILING)
     target_compile_options(webos_touchpad_evdev_test PRIVATE -Wall -Wextra -Wno-unknown-pragmas)
     target_link_libraries(webos_touchpad_evdev_test PRIVATE m)
     add_test(NAME webos_touchpad_evdev COMMAND webos_touchpad_evdev_test)
+    add_executable(webos_pause_test
+        "${CMAKE_SOURCE_DIR}/app/platforms/webos/tests/pause_test.c"
+        "${CMAKE_SOURCE_DIR}/app/platforms/webos/pause.c")
+    target_compile_options(webos_pause_test PRIVATE -Wall -Wextra)
+    add_test(NAME webos_pause COMMAND webos_pause_test)
     # Includes events.c and fakes SDL, so it takes only the SDL headers.
     add_executable(webos_events_test "${CMAKE_SOURCE_DIR}/app/platforms/webos/tests/events_test.c")
     target_include_directories(webos_events_test PRIVATE
@@ -108,9 +117,11 @@ message(STATUS "nsteamlink webOS port: app id ${NSL_WEBOS_APP_ID}, auto 1080p ${
 
 # Switch-only settings, hidden on webOS (services/special_settings.h):
 # - "Steam Guide button": no Capture button; the Steam button comes from the
-#   controller's Xbox/PS button or the remote's Green key. Always Off.
+#   controller's Xbox/PS button or the remote's Yellow key in a stream. Always Off.
 # - "Check for updates": the updater only replaces the Switch .nro.
 # - "Add to HOME Menu": Switch HOME Menu shortcut.
 target_compile_definitions(nsl_ui PRIVATE NSL_GUIDE_KEY_OPTION=0 NSL_UPDATE_OPTION=0
                                           NSL_SHORTCUT_OPTION=0)
-target_compile_definitions(nsl_platform PRIVATE NSL_GUIDE_KEY_OPTION=0)
+target_compile_definitions(nsl_platform PRIVATE NSL_GUIDE_KEY_OPTION=0 NSL_HELP_OPTION=1)
+# New installations start with a 10 Mbps limit (upstream 6); saved settings stay.
+target_compile_definitions(nsl_ui PUBLIC NSL_DEFAULT_BITRATE_KBPS=10000)
