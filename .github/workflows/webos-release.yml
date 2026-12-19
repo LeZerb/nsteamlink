@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Determine version
         env:
           VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
@@ -51,7 +51,7 @@ jobs:
       # NDK is cached as a whole.
       - name: Restore prepared NDK
         id: ndk
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/webos-ndk
           key: webos-ndk-${{ env.NDK_RELEASE }}-${{ hashFiles('scripts/webos/build-deps.sh', 'scripts/webos/env.sh') }}
@@ -85,7 +85,7 @@ jobs:
           python3 ../../../scripts/webos/manifest.py "${id}_${version}_arm.ipk" --repo "$GITHUB_REPOSITORY"
           cat "$id.manifest.json"
           sha256sum ./*.ipk ./*.manifest.json | tee SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: webos-ipk
           path: |
@@ -100,7 +100,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: webos-ipk
           path: release
