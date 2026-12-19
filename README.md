@@ -14,6 +14,15 @@ NSteamLink 是一款面向 Nintendo Switch 自制系统的 Steam Remote Play 客
 
 ![中文首页：带封面的最近游玩卡片](docs/images/home-zh.jpg)
 
+## LG 电视（webOS）上的操作
+
+本分支也可在 LG webOS 电视上运行。串流时，电视遥控器可当作手柄使用，其指针可当作电脑的鼠标。
+在首页按黄色键即可在应用内打开同样的说明。
+
+![帮助窗口：串流时遥控器、指针、PlayStation 触摸板和手柄的操作](docs/images/controls-zh.png)
+
+webOS 版本的更多说明（英文）：[docs/WEBOS.md](docs/WEBOS.md)。
+
 ## 能做什么
 
 - **配对一次，随时连接**：首页持续查找电脑，分别保存每台电脑的配对和最近游戏。

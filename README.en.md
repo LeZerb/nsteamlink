@@ -14,6 +14,15 @@ Pick up your Joy-Con, choose a PC, and return to your last game.
 
 ![Recent games on the English home screen](docs/images/home-en.jpg)
 
+## Controls on an LG TV (webOS)
+
+This fork also runs on LG webOS TVs. While streaming, the TV remote works as a controller, and its
+pointer as the PC's mouse. The same overview opens in the app with the yellow key on the home screen.
+
+![Help window: what the remote, its pointer, a PlayStation touchpad and a controller do while streaming](docs/images/controls.png)
+
+More about the webOS version: [docs/WEBOS.md](docs/WEBOS.md). For the Switch, see [Controls](#controls).
+
 ## Features
 
 - **Pair once, connect again** — background PC discovery, with pairing and recent games saved per PC.
