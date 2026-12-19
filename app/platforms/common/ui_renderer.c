@@ -68,7 +68,7 @@ static sl_gfx_color bg = {18, 20, 25, 255}, panel = {32, 35, 42, 255},
                     accent = {114, 199, 242, 255}, fg = {239, 242, 246, 255},
                     muted = {162, 170, 184, 255}, green = {154, 218, 104, 255},
                     amber = {241, 190, 104, 255}, violet = {179, 158, 238, 255},
-                    coral = {239, 130, 130, 255}, hover = {58, 65, 79, 255};
+                    coral = {239, 130, 130, 255}, hover = {58, 65, 79, 128};
 /* ---- Anti-aliased shapes above 720p ---------------------------------------
  * Upstream draws rounded rects row by row and icons from 1px lines: right at
  * 720p, stair-stepped once the UI is rasterised larger (scale > 1, see
@@ -2011,6 +2011,8 @@ static void draw_scene(sl_ui_renderer *r, const sl_ui_model *m, const sl_debug_s
                 fill = focused || hovered ? mix(role, fg, .18f) : role;
             if (disabled_submenu)
                 fill = (sl_gfx_color){26, 28, 34, 255};
+            if (hovered && !plain && !c->primary) /* half transparent: keep the button under it */
+                rounded(r->renderer, box, 9, (sl_gfx_color){43, 47, 57, 255});
             rounded(r->renderer, box, c->action == SL_RECENT ? 14 : 9, fill);
         }
         if (c->action == SL_SELECT_TEST_HOST) {

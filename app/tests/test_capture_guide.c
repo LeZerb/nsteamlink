@@ -74,6 +74,14 @@ static void storage(void) {
     }
     assert(!unlink(path) && !rmdir(dir));
 }
+/* By action: other entries may come and go around it. */
+static const sl_control *entry(const sl_ui_model *m, sl_action action) {
+    for (int i = 0; i < m->layout.count; ++i)
+        if (m->layout.controls[i].action == action)
+            return &m->layout.controls[i];
+    assert(!"entry missing");
+    return NULL;
+}
 static void settings(void) {
     for (unsigned language = SL_LANG_ZH_CN; language <= SL_LANG_EN; ++language) {
         sl_i18n_set(language);
@@ -86,13 +94,16 @@ static void settings(void) {
         sl_ui_action(&m, SL_OPEN_GUIDE_KEY, 0);
         assert(m.page == SL_SETTINGS); /* Guide source is under Application, not a category. */
         sl_ui_action(&m, SL_OPEN_APP_SETTINGS, 0);
-        assert(m.layout.count == 5 && m.layout.controls[3].action == SL_OPEN_GUIDE_KEY);
-        assert(m.layout.controls[4].action == SL_BACK);
-        assert(m.layout.controls[3].kind == SL_CONTROL_SUBMENU);
-        assert(!strcmp(m.layout.controls[3].label, sl_tr(SL_T_GUIDE_KEY)));
-        assert(!strcmp(m.layout.controls[3].value, sl_tr(SL_T_GUIDE_KEY_CAPTURE)));
-        assert(m.layout.controls[3].y + m.layout.controls[3].h <= m.layout.controls[4].y);
-        sl_ui_activate(&m, m.layout.controls[3].id);
+        const sl_control *guide = entry(&m, SL_OPEN_GUIDE_KEY);
+        assert(guide->kind == SL_CONTROL_SUBMENU);
+        assert(!strcmp(guide->label, sl_tr(SL_T_GUIDE_KEY)));
+        assert(!strcmp(guide->value, sl_tr(SL_T_GUIDE_KEY_CAPTURE)));
+        for (int i = 0; i < m.layout.count; ++i) { /* no entry covers another */
+            const sl_control *c = &m.layout.controls[i];
+            assert(c == guide || c->y + c->h <= guide->y || guide->y + guide->h <= c->y);
+        }
+        const int guide_id = guide->id;
+        sl_ui_activate(&m, guide_id);
         assert(m.page == SL_GUIDE_KEY && m.layout.drawer && m.layout.count == 3 && m.focus == 101);
         assert(!strcmp(m.layout.title, sl_tr(SL_T_GUIDE_KEY)));
         for (unsigned i = 0; i < 2; ++i) {
@@ -109,8 +120,8 @@ static void settings(void) {
         assert(m.guide_key == SL_GUIDE_KEY_OFF && sl_ui_take_command(&m, &c) &&
                c.type == SL_CMD_SAVE && c.guide_key == SL_GUIDE_KEY_OFF);
         sl_ui_tick(&m, m.now + 300);
-        assert(m.page == SL_APP_SETTINGS && m.focus == 103);
-        assert(!strcmp(m.layout.controls[3].value, sl_tr(SL_T_GUIDE_KEY_OFF)));
+        assert(m.page == SL_APP_SETTINGS && m.focus == guide_id);
+        assert(!strcmp(entry(&m, SL_OPEN_GUIDE_KEY)->value, sl_tr(SL_T_GUIDE_KEY_OFF)));
         sl_runtime_event activity = {.type = SL_EVENT_ACTIVITY, .generation = m.generation};
         sl_ui_runtime_event(&m, &activity);
         assert(sl_ui_take_command(&m, &c) && c.guide_key == SL_GUIDE_KEY_OFF);

@@ -345,7 +345,6 @@ int main(int argc, char **argv) {
         stream_media_present();
         save_image("internet-paired");
         sl_ui_action(&ui, SL_OPEN_SETTINGS, 0);
-        sl_ui_action(&ui, SL_OPEN_SETTINGS, 0);
         sl_ui_action(&ui, SL_OPEN_HOST_SETTINGS, 0);
         sl_ui_activate(&ui, 100);
         assert(ui.page == SL_HOME && sl_ui_adding_host(&ui));

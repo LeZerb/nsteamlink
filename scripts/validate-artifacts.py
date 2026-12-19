@@ -26,7 +26,8 @@ def check_nro(path, identity, icon):
     nacp = data[asset + no:asset + no + ns]
     require(nacp[:0x200].split(b'\0')[0] == b'NSteamLink', 'Wrong application name')
     require(nacp[0x3060:0x3070].split(b'\0')[0].decode() == identity['display_version'], 'NACP/UI version mismatch')
-    require(identity['display_version'].encode() in data[:asset], 'Application identity missing from executable')
+    # The label in the app's About window; display_version is only in the NACP.
+    require(identity['build'].encode() in data[:asset], 'Application identity missing from executable')
 
 
 def main():
